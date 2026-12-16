@@ -1,0 +1,7 @@
+apiVersion: v2
+name: korepilot
+description: KorePilot, a KubeVirt console. Runs in token mode, so users sign in with their own Kubernetes token.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords: [kubevirt, virtualization, console]

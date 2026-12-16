@@ -1,0 +1,17 @@
+{{- if and .Values.imageStore.enabled (not .Values.imageStore.persistence.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "korepilot.fullname" . }}-images
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep   # uploaded images survive helm uninstall
+spec:
+  accessModes: [{{ .Values.imageStore.persistence.accessMode }}]
+  {{- with .Values.imageStore.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.imageStore.persistence.size }}
+{{- end }}

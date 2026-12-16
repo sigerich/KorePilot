@@ -1,0 +1,28 @@
+KorePilot is deployed in {{ .Release.Namespace }} (token mode: users sign in with a Kubernetes token).
+
+1. Open it:
+{{- if .Values.ingress.enabled }}
+   http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host }}
+{{- else }}
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "korepilot.fullname" . }} 8080:{{ .Values.service.port }}
+   then http://localhost:8080
+{{- end }}
+
+2. Get a token to paste on the sign-in screen:
+{{- if .Values.loginAccount.create }}
+   {{ include "korepilot.loginHint" . }}
+{{- else }}
+   any token your cluster accepts (kubectl create token <service-account> -n <namespace>, an OIDC id_token…)
+{{- end }}
+
+The pod itself has no Kubernetes permissions: every action uses the signed-in token's RBAC.
+{{- if .Values.imageStore.enabled }}
+
+Image store: upload disk images on the Images page; CDI imports them from
+   http://{{ include "korepilot.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.imageStore.port }}/images/<name>
+Keep that port internal: route Envoy / the ingress to port {{ .Values.service.port }} only.
+{{- end }}
+{{- if and .Values.ingress.enabled (not .Values.ingress.tls) }}
+
+WARNING: the ingress has no TLS. Tokens would cross the network in clear text; add ingress.tls.
+{{- end }}

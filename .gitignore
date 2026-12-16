@@ -1,6 +1,5 @@
-/korepilot
 frontend/node_modules
 backend/web/dist/assets
 /kubeconfig.yaml
 kubeconfig.yaml
-korepilot
+/korepilot

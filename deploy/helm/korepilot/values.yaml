@@ -1,0 +1,68 @@
+image:
+  repository: ghcr.io/sigerich/korepilot
+  tag: ""                # default: the chart's appVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+replicaCount: 1          # stateless: the session is the user's token in a cookie, so >1 works too
+
+# Name shown in the UI for this cluster.
+clusterName: in-cluster
+# How long the browser keeps a token after sign-in (the token's own expiry still applies).
+sessionTTL: 12h
+# Always mark the session cookie Secure. Keep true when TLS ends at a proxy in front (Envoy, an ingress):
+# browsers still accept Secure cookies on http://localhost, so `kubectl port-forward` keeps working.
+secureCookie: true
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: korepilot.example.com
+  # Not needed behind Envoy: point Envoy at the Service instead (see deploy/envoy/). With an ingress, use TLS.
+  tls: []
+  #  - secretName: korepilot-tls
+  #    hosts: [korepilot.example.com]
+
+# A ServiceAccount to sign in with: `kubectl create token <name> -n <release namespace>`.
+# KorePilot's own pod has no Kubernetes permissions at all; this account is what users act as.
+loginAccount:
+  create: true
+  name: korepilot-user
+  # Empty: bind the scoped roles below. Or name an existing ClusterRole to bind instead (e.g. cluster-admin).
+  clusterRole: ""
+  # Namespace holding the VMs (the console manages VMs, disks, snapshots there).
+  vmNamespace: korepilot-vms
+
+# Disk images uploaded through the UI (Images page), kept on a PVC and served to CDI's http importer
+# on an internal port (the Service exposes it in the cluster; don't route Envoy / an ingress to it).
+# For clusters without S3: DataVolumes then import from http://<release>.<namespace>.svc:<port>/images/<name>.
+imageStore:
+  enabled: true
+  port: 8081
+  maxUploadSize: ""      # e.g. 50Gi; empty = no limit
+  persistence:
+    size: 32Gi
+    storageClass: ""     # empty = cluster default
+    accessMode: ReadWriteOnce
+    existingClaim: ""    # use this PVC instead of creating one
+
+# Prometheus the Metrics cards read through the API service proxy (auto-detected in the UI).
+prometheus:
+  namespace: monitoring
+
+resources:
+  requests:
+    cpu: 20m
+    memory: 32Mi
+  limits:
+    memory: 128Mi
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

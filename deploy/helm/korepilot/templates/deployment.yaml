@@ -1,0 +1,101 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "korepilot.fullname" . }}
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+# The pod never talks to the API server as itself: every request carries the signed-in user's token.
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "korepilot.fullname" . }}
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  {{- if .Values.imageStore.enabled }}
+  # The image PVC is usually ReadWriteOnce: stop the old pod before the new one mounts it.
+  strategy: { type: Recreate }
+  {{- end }}
+  selector:
+    matchLabels: {{- include "korepilot.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "korepilot.selector" . | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "korepilot.fullname" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532          # the image volume is writable by the app
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: korepilot
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["--session-ttl={{ .Values.sessionTTL }}"]
+          env:
+            - { name: KOREPILOT_MODE, value: token }
+            - { name: KOREPILOT_LISTEN, value: "0.0.0.0:8080" }
+            # API server CA from the kube-root-ca.crt ConfigMap every namespace has (no token mounted).
+            - { name: KOREPILOT_CA_FILE, value: /etc/korepilot/ca/ca.crt }
+            - { name: KOREPILOT_CLUSTER_NAME, value: {{ .Values.clusterName | quote }} }
+            - { name: KOREPILOT_LOGIN_HINT, value: {{ include "korepilot.loginHint" . | quote }} }
+            - { name: KOREPILOT_SESSION_TTL, value: {{ .Values.sessionTTL | quote }} }
+            - { name: KOREPILOT_SECURE_COOKIE, value: {{ .Values.secureCookie | quote }} }
+            {{- if .Values.imageStore.enabled }}
+            - { name: KOREPILOT_IMAGES_DIR, value: /var/lib/korepilot/images }
+            - { name: KOREPILOT_IMAGES_LISTEN, value: "0.0.0.0:{{ .Values.imageStore.port }}" }
+            - { name: KOREPILOT_IMAGES_URL, value: "http://{{ include "korepilot.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.imageStore.port }}/images/" }
+            {{- with .Values.imageStore.maxUploadSize }}
+            - { name: KOREPILOT_IMAGES_MAX_SIZE, value: {{ . | quote }} }
+            {{- end }}
+            {{- end }}
+          ports:
+            - { name: http, containerPort: 8080 }
+            {{- if .Values.imageStore.enabled }}
+            - { name: images, containerPort: {{ .Values.imageStore.port }} }
+            {{- end }}
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: kube-ca, mountPath: /etc/korepilot/ca, readOnly: true }
+            {{- if .Values.imageStore.enabled }}
+            - { name: images, mountPath: /var/lib/korepilot/images }
+            {{- end }}
+      volumes:
+        - name: kube-ca
+          configMap:
+            name: kube-root-ca.crt
+            items: [{ key: ca.crt, path: ca.crt }]
+        {{- if .Values.imageStore.enabled }}
+        - name: images
+          persistentVolumeClaim:
+            claimName: {{ .Values.imageStore.persistence.existingClaim | default (printf "%s-images" (include "korepilot.fullname" .)) }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

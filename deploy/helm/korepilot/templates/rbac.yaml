@@ -1,0 +1,130 @@
+{{- if .Values.loginAccount.create }}
+{{- $sa := .Values.loginAccount.name }}
+{{- $name := include "korepilot.fullname" . }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $sa }}
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+  annotations:
+    korepilot/usage: {{ include "korepilot.loginHint" . | quote }}
+{{- if .Values.loginAccount.clusterRole }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}-login
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ .Values.loginAccount.clusterRole }} }
+subjects: [{ kind: ServiceAccount, name: {{ $sa }}, namespace: {{ .Release.Namespace }} }]
+{{- else }}
+---
+# Cluster-wide, read-only: what the Nodes, Network and Storage pages and the VM wizard look at.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-viewer
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [nodes, pods, events, services]
+    verbs: [get, list, watch]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get, list]
+  - apiGroups: [metrics.k8s.io]
+    resources: [nodes]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}-viewer
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $name }}-viewer }
+subjects: [{ kind: ServiceAccount, name: {{ $sa }}, namespace: {{ .Release.Namespace }} }]
+---
+# In the VM namespace: run VMs (lifecycle, consoles, snapshots, disks).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-operator
+  namespace: {{ .Values.loginAccount.vmNamespace }}
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [kubevirt.io]
+    resources: [virtualmachines, virtualmachineinstances]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [subresources.kubevirt.io]
+    resources:
+      - virtualmachines/start
+      - virtualmachines/stop
+      - virtualmachines/restart
+      - virtualmachines/migrate
+      - virtualmachineinstances/pause
+      - virtualmachineinstances/unpause
+      - virtualmachineinstances/softreboot
+      - virtualmachineinstances/freeze
+      - virtualmachineinstances/unfreeze
+      - virtualmachineinstances/vnc
+      - virtualmachineinstances/console
+      - virtualmachineinstances/guestosinfo
+      - virtualmachineinstances/userlist
+    verbs: [get, update]
+  - apiGroups: [snapshot.kubevirt.io]
+    resources: [virtualmachinesnapshots, virtualmachinerestores]
+    verbs: [get, list, watch, create, delete]
+  - apiGroups: [cdi.kubevirt.io]
+    resources: [datavolumes]
+    verbs: [get, list, watch, create, delete]
+  # clone source of a DataVolume / VM root disk
+  - apiGroups: [cdi.kubevirt.io]
+    resources: [datavolumes/source]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, list, watch, create]
+  # the wizard suggests secret names for S3 credentials
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [list]
+  - apiGroups: [k8s.cni.cncf.io]
+    resources: [network-attachment-definitions]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-operator
+  namespace: {{ .Values.loginAccount.vmNamespace }}
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}-operator }
+subjects: [{ kind: ServiceAccount, name: {{ $sa }}, namespace: {{ .Release.Namespace }} }]
+{{- if .Values.prometheus.namespace }}
+---
+# Metrics cards: Prometheus queries go through the API server's service proxy.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-prometheus
+  namespace: {{ .Values.prometheus.namespace }}
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [services/proxy]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-prometheus
+  namespace: {{ .Values.prometheus.namespace }}
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}-prometheus }
+subjects: [{ kind: ServiceAccount, name: {{ $sa }}, namespace: {{ .Release.Namespace }} }]
+{{- end }}
+{{- end }}
+{{- end }}
