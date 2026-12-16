@@ -178,6 +178,7 @@ export const fr: Record<string, string> = {
   Events: 'Événements',
   'last hour or so, kept by the cluster': 'environ la dernière heure, conservée par le cluster',
   'No recent events.': 'Aucun événement récent.',
+  'DataVolume, PVC, importer and clone pods · last hour or so, kept by the cluster': 'DataVolume, PVC, pods d’import et de clonage · environ la dernière heure, conservée par le cluster',
 
   // ---- run strategies (help text; the values themselves stay in English)
   'Always running: restarted if it stops or crashes': 'Toujours en marche : redémarrée si elle s’arrête ou plante',
@@ -666,4 +667,18 @@ export const fr: Record<string, string> = {
   'Versions': 'Versions',
   'License': 'Licence',
   'Licensed under the': 'Distribué sous',
+  // ---- change profile / size (VmProfile.tsx)
+  'Change profile and size': 'Changer le profil et la taille',
+  'Disk bus {bus}, NIC {nic}': 'Bus disque {bus}, carte réseau {nic}',
+  'Windows boots from virtio only if its virtio disk driver is installed and starts at boot: run virtio-win-guest-tools.exe, then make sure the viostor service exists (sc.exe config viostor start= boot). Otherwise Windows stops with INACCESSIBLE_BOOT_DEVICE; switch back to the previous profile to recover.': 'Windows ne démarre sur virtio que si son pilote de disque virtio est installé et chargé au démarrage : lancez virtio-win-guest-tools.exe, puis vérifiez que le service viostor existe (sc.exe config viostor start= boot). Sinon Windows s’arrête sur INACCESSIBLE_BOOT_DEVICE ; revenez au profil précédent pour le récupérer.',
+  'The guest needs virtio drivers to boot from a virtio disk.': 'L’invité a besoin des pilotes virtio pour démarrer sur un disque virtio.',
+  'The NIC becomes a new adapter: set the static IP on it again.': 'La carte réseau devient un nouvel adaptateur : redéfinissez-y l’IP statique.',
+  'Set in the VM itself, not changed by the profile: {list}': 'Fixé dans la VM elle-même, non modifié par le profil : {list}',
+  'KubeVirt applies it at the next start.': 'KubeVirt l’applique au prochain démarrage.',
+  'Restart {n} now': 'Redémarrer {n} maintenant',
+  'The guest is shut down cleanly first': 'L’invité est d’abord arrêté proprement',
+  'Apply and restart': 'Appliquer et redémarrer',
+  'Apply': 'Appliquer',
+  'Change the OS profile or the size': 'Changer le profil d’OS ou la taille',
+  'Change…': 'Modifier…',
 };

@@ -417,6 +417,11 @@ a.btn { text-decoration: none; color: inherit; }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px 4px; }
 .dialog-head h2 { margin: 0; font-size: 17px; }
 .dialog-body { margin: 0; padding: 8px 20px 16px; color: var(--fg-2); }
+.dialog.wide-dialog { width: 580px; }
+.dialog-body > p { margin: 12px 0 0; }
+.dialog-body > .check { margin-top: 12px; }
+.callout { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); font-size: 13px; }
+.callout.warn { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); color: var(--fg); }
 .dialog-foot { display: flex; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--border); }
 .btn-danger.solid { background: var(--danger); color: #fff; border-color: var(--danger); }
 .btn-danger.solid:hover:not(:disabled) { background: var(--danger); filter: brightness(1.08); }

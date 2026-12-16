@@ -1,15 +1,16 @@
 // Storage page: CDI DataVolumes in the VM namespace, and a dialog to create one by importing an image
 // from S3 / RustFS, over HTTP (by default from KorePilot's own image store, see Images.tsx), or by
 // cloning an existing DataVolume (registry and blank sources are still supported by dvSource but not
-// offered for now). A VM then uses it as its disk (wizard: "Existing DataVolume").
+// offered for now). A VM then uses it as its disk (wizard: "Existing DataVolume"). Clicking a row shows its
+// events, with those of the PVC and of the helper objects CDI makes for it (importer / clone pods, prime PVCs).
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { stringify } from 'yaml';
 import { IconDisk, IconPlus, IconSearch, IconTrash, IconX } from './Icons';
 import { k8s, KObj } from './k8s';
 import { t } from './i18n';
 import { Condition, age, bytes, VM } from './vm';
-import { Field } from './ui';
+import { Card, Field } from './ui';
 import { ImageStore, imageUrl, sourceDefaults, storedName, useImages } from './images';
 
 /** Requested size of a DataVolume, in whole GiB (0 when unknown). */
@@ -83,6 +84,7 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
   const [del, setDel] = useState<DV>();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
+  const [open, setOpen] = useState<string>();
   const shown = (dvs ?? []).filter((d) => d.metadata.name.toLowerCase().includes(filter.toLowerCase()));
 
   const remove = async (dv: DV) => {
@@ -153,8 +155,10 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
                 const running = st.phase !== 'Succeeded' && st.phase !== 'Failed' && pct > 0;
                 // The "Running" condition carries the importer's complaint (bad credentials, 404…) while it retries.
                 const why = st.phase !== 'Succeeded' ? st.conditions?.find((c) => c.type === 'Running' && c.message)?.message : undefined;
+                const isOpen = open === dv.metadata.uid;
                 return (
-                  <tr key={dv.metadata.uid}>
+                  <Fragment key={dv.metadata.uid}>
+                  <tr className="clickable" onClick={() => setOpen(isOpen ? undefined : dv.metadata.uid)} aria-expanded={isOpen}>
                     <td>
                       <span className="name"><IconDisk /><span className="truncate">{dv.metadata.name}</span></span>
                     </td>
@@ -179,13 +183,13 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
                     <td className="col-num">{req.resources?.requests?.storage}</td>
                     <td className="hide-sm muted">{req.storageClassName ?? t('default')}</td>
                     <td className="hide-sm muted">{[req.volumeMode ?? 'Filesystem', req.accessModes?.join(',')].filter(Boolean).join(' · ')}</td>
-                    <td>
+                    <td onClick={(e) => e.stopPropagation()}>
                       {users.length
                         ? users.map((v) => <a key={v.metadata.name} className="link" href={`#/vm/${encodeURIComponent(v.metadata.name)}`}>{v.metadata.name} </a>)
                         : <span className="muted">{t('free')}</span>}
                     </td>
                     <td className="hide-sm muted">{age(dv.metadata.creationTimestamp)}</td>
-                    <td className="col-actions">
+                    <td className="col-actions" onClick={(e) => e.stopPropagation()}>
                       {st.phase === 'Succeeded' && (
                         <a className="icon-btn" title={t('New VM from this DataVolume')} href={`#/new/${encodeURIComponent(dv.metadata.name)}`}>
                           <IconPlus />
@@ -201,6 +205,12 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
                       </button>
                     </td>
                   </tr>
+                  {isOpen && (
+                    <tr className="expand">
+                      <td colSpan={9}><DvEvents ctx={ctx} ns={ns} dv={dv} /></td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>
@@ -234,6 +244,70 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
         </div>
       )}
     </div>
+  );
+}
+
+type KEvent = {
+  metadata: { uid: string };
+  type?: string;
+  reason?: string;
+  message?: string;
+  count?: number;
+  involvedObject?: { kind?: string; name?: string };
+  lastTimestamp?: string;
+  eventTime?: string;
+  firstTimestamp?: string;
+};
+
+/**
+ * Events of a DataVolume and everything CDI creates for it. Those helper objects are named after the
+ * DataVolume ("importer-<dv>") or after the UID of the DV or of its PVC ("prime-<pvc uid>",
+ * "importer-prime-<pvc uid>", "<uid>-source-pod", "tmp-pvc-<uid>"…), so a name match on any of the three
+ * catches them, with no need to know CDI's exact naming per version.
+ */
+function DvEvents({ ctx, ns, dv }: { ctx: string; ns: string; dv: DV }) {
+  const name = dv.metadata.name;
+  const claim = dv.status?.claimName ?? name;
+  const pvc = useQuery({
+    queryKey: ['pvc', ctx, ns, claim],
+    queryFn: () => k8s<KObj>(ctx, `/api/v1/namespaces/${ns}/persistentvolumeclaims/${encodeURIComponent(claim)}`),
+    retry: false,
+  });
+  const events = useQuery({
+    queryKey: ['ns-events', ctx, ns],
+    refetchInterval: 5_000,
+    queryFn: () => k8s<{ items: KEvent[] }>(ctx, `/api/v1/namespaces/${ns}/events`),
+  });
+  const keys = [name, claim, dv.metadata.uid, pvc.data?.metadata.uid].filter(Boolean) as string[];
+  // "importer-prime-3cd00e41-1607-…" -> "importer-prime-3cd00e41…" (full name in the tooltip)
+  const short = (n = '') => n.replace(/([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '$1…');
+  const evs = (events.data?.items ?? [])
+    .filter((e) => {
+      const n = e.involvedObject?.name ?? '';
+      return keys.some((k) => n === k || n.includes(k));
+    })
+    .sort((a, b) => (b.lastTimestamp ?? b.eventTime ?? '').localeCompare(a.lastTimestamp ?? a.eventTime ?? ''));
+  return (
+    <Card title={t('Events')} full extra={<span className="muted sub">{t('DataVolume, PVC, importer and clone pods · last hour or so, kept by the cluster')}</span>}>
+      <table className="mini">
+        <thead><tr><th>{t('Type')}</th><th>{t('Reason')}</th><th>{t('Object')}</th><th>{t('Message')}</th><th className="col-num">{t('Count')}</th><th>{t('Last seen')}</th></tr></thead>
+        <tbody>
+          {evs.map((e) => (
+            <tr key={e.metadata.uid}>
+              <td><span className={`pill ${e.type === 'Warning' ? 'warn' : 'idle'}`}>{e.type}</span></td>
+              <td>{e.reason}</td>
+              <td className="muted" title={e.involvedObject?.name}>{e.involvedObject?.kind}{e.involvedObject?.name !== name ? ` ${short(e.involvedObject?.name)}` : ''}</td>
+              <td className="wrap">{e.message}</td>
+              <td className="col-num">{e.count}</td>
+              <td className="muted">{age(e.lastTimestamp ?? e.eventTime ?? e.firstTimestamp)}</td>
+            </tr>
+          ))}
+          {events.data && !evs.length && <tr><td colSpan={6} className="muted">{t('No recent events.')}</td></tr>}
+          {events.error && <tr><td colSpan={6} className="err">{(events.error as Error).message}</td></tr>}
+          {!events.data && !events.error && <tr><td colSpan={6} className="muted">{t('Loading…')}</td></tr>}
+        </tbody>
+      </table>
+    </Card>
   );
 }
 

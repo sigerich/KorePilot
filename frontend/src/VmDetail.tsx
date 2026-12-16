@@ -7,6 +7,7 @@ import { IconCamera } from './Icons';
 import { SnapshotTable, VMSnap } from './Snapshots';
 import { Card, KV, Usage } from './ui';
 import { MetricsCard } from './Metrics';
+import { ChangeProfile } from './VmProfile';
 import { q } from './prom';
 import { age, bytes, Condition, fmtBytes, RUN_STRATEGY_HELP, runStrategy, sizing, tone, vcpus, VM, VMI } from './vm';
 import { t } from './i18n';
@@ -88,6 +89,7 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
       k8s<{ items: KEvent[] }>(ctx, `/api/v1/namespaces/${ns}/events?fieldSelector=${encodeURIComponent(`involvedObject.name=${name}`)}`),
   });
   const [allIfaces, setAllIfaces] = useState(false);
+  const [changing, setChanging] = useState(false);
 
   const tpl = vm.spec?.template?.spec ?? {};
   const dom = tpl.domain ?? {};
@@ -169,6 +171,8 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
         </div>
       </div>
 
+      {changing && <ChangeProfile ctx={ctx} vm={vm} running={!!vmi} onClose={() => setChanging(false)} onError={onError} />}
+
       <div className="detail">
         <Card title={t('Overview')}>
           <KV rows={[
@@ -190,7 +194,12 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
           ]} />
         </Card>
 
-        <Card title={t('Compute')}>
+        <Card
+          title={t('Compute')}
+          extra={(vm.spec?.preference || vm.spec?.instancetype) && (
+            <button className="btn btn-sm" onClick={() => setChanging(true)} title={t('Change the OS profile or the size')}>{t('Change…')}</button>
+          )}
+        >
           <KV rows={[
             ['vCPU', size.cpu !== undefined && (
               <span>{size.cpu}{topo && <span className="muted"> · {t('{s} socket × {c} core × {th} thread', { s: topo.sockets ?? 1, c: topo.cores ?? 1, th: topo.threads ?? 1 })}</span>}</span>
