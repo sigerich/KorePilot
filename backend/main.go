@@ -27,7 +27,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
 	"embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -400,7 +402,21 @@ func (s *server) k8s(w http.ResponseWriter, r *http.Request) {
 	r2 := r.Clone(r.Context())
 	r2.URL.RawPath = "/" + k8sPath
 	r2.URL.Path, _ = url.PathUnescape(r2.URL.RawPath)
+	addWebSocketKey(r2)
 	p.ServeHTTP(w, r2)
+}
+
+// addWebSocketKey: a browser WebSocket over HTTP/2 (RFC 8441 extended CONNECT) has no Sec-WebSocket-Key, and
+// Envoy, turning it into an HTTP/1.1 upgrade for us, does not add one. KubeVirt's virt-api (VNC, serial
+// console) refuses a handshake without it, so supply a fresh key. The proxy in front answers the browser
+// over HTTP/2, where Sec-WebSocket-Accept is not checked, so the key never has to match anything.
+func addWebSocketKey(r *http.Request) {
+	if !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") || r.Header.Get("Sec-WebSocket-Key") != "" {
+		return
+	}
+	var k [16]byte
+	_, _ = rand.Read(k[:])
+	r.Header.Set("Sec-WebSocket-Key", base64.StdEncoding.EncodeToString(k[:]))
 }
 
 // rewriteTo points the outgoing request at the API server and strips browser credentials.

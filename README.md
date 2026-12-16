@@ -86,7 +86,8 @@ Chart values (`deploy/helm/korepilot/values.yaml`):
 Point Envoy at the `korepilot` Service on port **80**, plain HTTP. [`deploy/envoy/korepilot.yaml`](deploy/envoy/korepilot.yaml)
 is a working example (tested with Envoy 1.36 in front of a local KorePilot). The settings that matter:
 
-- WebSocket upgrades, for the VNC and serial consoles;
+- WebSocket upgrades, for the VNC and serial consoles (over HTTP/2 with `allow_connect`, Envoy drops
+  `Sec-WebSocket-Key`; KorePilot puts it back, since KubeVirt refuses the console without it);
 - route `timeout: 0s` and long idle timeouts, or the default 15 s cuts every watch stream;
 - the original `Host` kept (no `host_rewrite`): cross-origin writes are refused by comparing `Origin` with it;
 - a hostname of its own, served from `/` (no path prefix: the page calls `/api` and `/k8s` directly);

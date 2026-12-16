@@ -38,7 +38,10 @@ static_resources:
                 stream_idle_timeout: 3600s        # a quiet watch or an idle console must not be cut after 5 min
                 request_timeout: 0s
                 http2_protocol_options:
-                  allow_connect: true             # WebSockets over HTTP/2 (RFC 8441); browsers fall back to HTTP/1.1 otherwise
+                  # WebSockets over HTTP/2 (RFC 8441). Envoy forwards them as HTTP/1.1 upgrades WITHOUT a
+                  # Sec-WebSocket-Key, which KubeVirt refuses: KorePilot >= 0.2.5 adds one. For an older image,
+                  # drop this line (browsers then open the consoles over a separate HTTP/1.1 connection).
+                  allow_connect: true
                 upgrade_configs:
                   - upgrade_type: websocket
                 route_config:
