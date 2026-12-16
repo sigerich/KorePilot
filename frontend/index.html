@@ -5,6 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>KorePilot</title>
+    <!-- theme before first paint (no light flash in dark mode); theme.ts keeps it updated -->
+    <script>
+      (function () {
+        var p = localStorage.getItem('korepilot.theme');
+        if (p !== 'light' && p !== 'dark') p = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.documentElement.dataset.theme = p;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

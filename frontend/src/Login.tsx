@@ -3,6 +3,7 @@
 import { FormEvent, useState } from 'react';
 import { IconMonitor } from './Icons';
 import { LANGS, setLang, t, useLang } from './i18n';
+import { ThemeSwitch } from './ui';
 
 export type Identity = { username: string; groups?: string[] };
 export type AuthInfo = { mode: 'kubeconfig' | 'token'; authenticated: boolean; user?: Identity; hint?: string };
@@ -40,12 +41,15 @@ export function Login({ hint, onDone }: { hint?: string; onDone: () => void }) {
             <div className="muted sub">{t('KubeVirt console')}</div>
           </div>
           <span className="spacer" />
+          <div className="login-switches">
+          <ThemeSwitch light />
           <div className="lang-switch light" role="group" aria-label={t('Language')}>
             {LANGS.map((l) => (
               <button type="button" key={l} className={l === lang ? 'active' : ''} aria-pressed={l === lang} onClick={() => setLang(l)}>
                 {l.toUpperCase()}
               </button>
             ))}
+          </div>
           </div>
         </div>
         <h1>{t('Sign in with a token')}</h1>

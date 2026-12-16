@@ -1,6 +1,8 @@
 // Small building blocks shared by the detail pages (Headlamp-style cards).
 import { ReactNode, useState } from 'react';
 import { t } from './i18n';
+import { IconAuto, IconMoon, IconSun } from './Icons';
+import { setTheme, THEMES, useTheme } from './theme';
 import { fmtBytes } from './vm';
 
 /** Labelled form field (wizard and dialogs). */
@@ -24,10 +26,13 @@ export function Card({ title, children, full, extra }: { title: string; children
 }
 
 /** Key/value list; rows with an empty value are skipped. */
-export function KV({ rows }: { rows: [string, ReactNode][] }) {
+export function KV({ rows, cols }: { rows: [string, ReactNode][]; cols?: 2 }) {
+  const shown = rows.filter(([, v]) => v !== undefined && v !== null && v !== '');
+  // cols2 fills column by column: each column gets half the rows (rounded up)
+  const style = cols === 2 ? ({ '--kv-rows': Math.ceil(shown.length / 2) } as React.CSSProperties) : undefined;
   return (
-    <dl className="kv">
-      {rows.filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => (
+    <dl className={`kv ${cols === 2 ? 'cols2' : ''}`} style={style}>
+      {shown.map(([k, v]) => (
         <div key={k} className="kv-row"><dt>{k}</dt><dd>{v}</dd></div>
       ))}
     </dl>
@@ -71,5 +76,25 @@ export function CopyButton({ text }: { text: string }) {
     <button className="btn btn-sm" onClick={copy}>
       {state === 'ok' ? t('Copied') : state === 'fail' ? t('Copy failed') : t('Copy')}
     </button>
+  );
+}
+
+const THEME_ICON = { auto: IconAuto, light: IconSun, dark: IconMoon };
+const THEME_LABEL = { auto: 'Theme: follow the system', light: 'Theme: light', dark: 'Theme: dark' };
+
+/** Auto / light / dark, next to the language switch (sidebar footer and login screen). */
+export function ThemeSwitch({ light }: { light?: boolean }) {
+  const cur = useTheme();
+  return (
+    <div className={`lang-switch theme ${light ? 'light' : ''}`} role="group" aria-label={t('Theme')}>
+      {THEMES.map((th) => {
+        const Icon = THEME_ICON[th];
+        return (
+          <button type="button" key={th} className={th === cur ? 'active' : ''} aria-pressed={th === cur} title={t(THEME_LABEL[th])} onClick={() => setTheme(th)}>
+            <Icon width={13} height={13} />
+          </button>
+        );
+      })}
+    </div>
   );
 }

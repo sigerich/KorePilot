@@ -1,5 +1,6 @@
 # KorePilot image: the Vite SPA embedded in a static Go binary, run as non-root on distroless.
-#   podman build -t ghcr.io/sigerich/korepilot:0.1.0 .      (or docker build)
+#   podman build -t ghcr.io/sigerich/korepilot:0.1.0 .      (or docker build; `make image` also stamps
+#   VERSION / COMMIT / BUILD_DATE, shown in the UI's About dialog: .git isn't in the build context)
 # In a cluster it starts in token mode (see deploy/helm): users sign in with their own Kubernetes token.
 
 # --- frontend (glibc image: TypeScript 7's native compiler ships no musl build)
@@ -18,7 +19,12 @@ COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
 COPY --from=web /src/backend/web/dist ./web/dist
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /korepilot .
+ARG VERSION=dev
+ARG COMMIT=
+ARG BUILD_DATE=
+RUN CGO_ENABLED=0 go build -trimpath \
+    -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.buildDate=${BUILD_DATE}" \
+    -o /korepilot .
 
 # --- runtime: no shell, no package manager, uid 65532
 FROM gcr.io/distroless/static-debian12:nonroot

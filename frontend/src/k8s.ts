@@ -23,6 +23,10 @@ export const R = {
   services: { version: 'v1', plural: 'services', namespaced: true },
   netpols: { group: 'networking.k8s.io', version: 'v1', plural: 'networkpolicies', namespaced: true },
   dvs: { group: 'cdi.kubevirt.io', version: 'v1beta1', plural: 'datavolumes', namespaced: true },
+  clusterInstancetypes: { group: 'instancetype.kubevirt.io', version: 'v1beta1', plural: 'virtualmachineclusterinstancetypes', namespaced: false },
+  instancetypes: { group: 'instancetype.kubevirt.io', version: 'v1beta1', plural: 'virtualmachineinstancetypes', namespaced: true },
+  clusterPreferences: { group: 'instancetype.kubevirt.io', version: 'v1beta1', plural: 'virtualmachineclusterpreferences', namespaced: false },
+  preferences: { group: 'instancetype.kubevirt.io', version: 'v1beta1', plural: 'virtualmachinepreferences', namespaced: true },
 } satisfies Record<string, Res>;
 
 /** Token mode: the session expired or was revoked; App goes back to the login screen. */

@@ -5,6 +5,7 @@ import { App } from './App';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
 import './style.css';
+import './theme'; // sets <html data-theme> and follows OS changes
 
 const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: 1, refetchOnWindowFocus: false } } });
 

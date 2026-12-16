@@ -1,20 +1,22 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { stringify } from 'yaml';
-import { IconCamera, IconCpu, IconDisk, IconImage, IconMenu, IconNetwork, IconPlus, IconMonitor, IconSearch, IconServer, IconX } from './Icons';
+import { IconCamera, IconCpu, IconDisk, IconImage, IconLayers, IconMenu, IconNetwork, IconPlus, IconMonitor, IconSearch, IconServer, IconX } from './Icons';
 import { R, useWatchList } from './k8s';
 import { NAD, NetPol, NetworkView, Service } from './Network';
 import { Node, NodeDetail, NodeLink, NodesList } from './Nodes';
 import { Serial } from './Serial';
 import { DV, StorageView } from './Storage';
 import { ImagesView } from './Images';
+import { AboutDialog, useAbout } from './About';
+import { InstanceType, InstanceTypesView, Preference } from './InstanceTypes';
 import { restoreRes, snapRes, SnapshotsView, TakeSnapshot, useSnapshotApi, VMRestore, VMSnap } from './Snapshots';
 import { sizing, tone, VM, VMI } from './vm';
 import { TermKind, VmActions } from './actions';
 import { VmDetail } from './VmDetail';
 import { Vnc } from './Vnc';
 import { Wizard } from './Wizard';
-import { CopyButton } from './ui';
+import { CopyButton, ThemeSwitch } from './ui';
 import { LANGS, setLang, t, useLang } from './i18n';
 import { AuthInfo, Login } from './Login';
 import { UNAUTHORIZED } from './k8s';
@@ -48,12 +50,12 @@ const restore = (k: string) => localStorage.getItem(`korepilot.${k}`) ?? undefin
 const ns = 'korepilot-vms';
 
 // Tiny hash router: #/vm/<name>, #/nodes, #/node/<name>; anything else is the VM list.
-type Route = { view: 'vms' | 'vm' | 'nodes' | 'node' | 'network' | 'storage' | 'images' | 'snapshots' | 'new'; name?: string };
+type Route = { view: 'vms' | 'vm' | 'nodes' | 'node' | 'network' | 'storage' | 'images' | 'snapshots' | 'instancetypes' | 'new'; name?: string };
 function parseHash(): Route {
-  const m = location.hash.match(/^#\/(vm|node|nodes|network|storage|images|snapshots|new)(?:\/(.+))?$/);
+  const m = location.hash.match(/^#\/(vm|node|nodes|network|storage|images|snapshots|instancetypes|new)(?:\/(.+))?$/);
   if (!m) return { view: 'vms' };
   if (m[1] === 'new') return { view: 'new', name: m[2] && decodeURIComponent(m[2]) };
-  if (m[1] === 'nodes' || m[1] === 'network' || m[1] === 'storage' || m[1] === 'images' || m[1] === 'snapshots') return { view: m[1] };
+  if (m[1] === 'nodes' || m[1] === 'network' || m[1] === 'storage' || m[1] === 'images' || m[1] === 'snapshots' || m[1] === 'instancetypes') return { view: m[1] };
   return m[2] ? { view: m[1] as 'vm' | 'node', name: decodeURIComponent(m[2]) } : { view: 'vms' };
 }
 function useRoute() {
@@ -77,6 +79,8 @@ function Console() {
   const [err, setErr] = useState<string>();
   const [vmFilter, setVmFilter] = useState('');
   const [navOpen, setNavOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const about = useAbout();
   const lang = useLang();
 
   useEffect(() => {
@@ -93,6 +97,12 @@ function Console() {
   const pols = useWatchList<NetPol>(netCtx, R.netpols, ns);
   // DataVolumes likewise, only on the Storage and Images pages.
   const dvs = useWatchList<DV>(route.view === 'storage' || route.view === 'images' ? ctx : undefined, R.dvs, ns);
+  // Instancetypes and preferences (cluster-wide and the namespace's own), only on their page.
+  const itCtx = route.view === 'instancetypes' ? ctx : undefined;
+  const clusterTypes = useWatchList<InstanceType>(itCtx, R.clusterInstancetypes);
+  const nsTypes = useWatchList<InstanceType>(itCtx, R.instancetypes, ns);
+  const clusterPrefs = useWatchList<Preference>(itCtx, R.clusterPreferences);
+  const nsPrefs = useWatchList<Preference>(itCtx, R.preferences, ns);
   // Snapshots: on the Snapshots page and on a VM's page (its Snapshots card); restores only on the page.
   const snapApi = useSnapshotApi(ctx);
   const sv = snapApi.version ?? 'v1beta1';
@@ -168,6 +178,10 @@ function Console() {
             <IconImage />
             <span className="truncate">{t('Images')}</span>
           </a>
+          <a className={`onto-item ${route.view === 'instancetypes' ? 'active' : ''}`} href="#/instancetypes" onClick={() => setNavOpen(false)}>
+            <IconLayers />
+            <span className="truncate">{t('Sizes & profiles')}</span>
+          </a>
           {nodes.error && <div className="side-error">{t('Nodes')}: {(nodes.error as Error).message}</div>}
         </div>
 
@@ -193,7 +207,12 @@ function Console() {
                 </button>
               </span>
             )}
+            <button className="linkish side-about" onClick={() => setAboutOpen(true)}>
+              {t('About')}{about.data && <span className="mono"> · {about.data.version}</span>}
+            </button>
           </span>
+          <div className="side-switches">
+          <ThemeSwitch />
           <div className="lang-switch" role="group" aria-label={t('Language')}>
             {LANGS.map((l) => (
               <button key={l} className={l === lang ? 'active' : ''} aria-pressed={l === lang} onClick={() => setLang(l)}>
@@ -201,10 +220,12 @@ function Console() {
               </button>
             ))}
           </div>
+          </div>
         </div>
       </aside>
 
       {navOpen && <div className="nav-scrim" onClick={() => setNavOpen(false)} />}
+      {aboutOpen && <AboutDialog ctx={ctx} onClose={() => setAboutOpen(false)} />}
 
       <div className="main">
         <div className="mobile-bar">
@@ -230,6 +251,16 @@ function Console() {
             vms={vms.data?.items ?? []}
             vmis={vmis.data?.items ?? []}
             onTake={() => takeSnap?.()}
+          />
+        ) : route.view === 'instancetypes' && ctx ? (
+          <InstanceTypesView
+            ns={ns}
+            vms={vms.data?.items ?? []}
+            clusterTypes={clusterTypes.data?.items}
+            types={nsTypes.data?.items}
+            clusterPrefs={clusterPrefs.data?.items}
+            prefs={nsPrefs.data?.items}
+            error={(clusterTypes.error ?? clusterPrefs.error) as Error | null}
           />
         ) : route.view === 'images' && ctx ? (
           <ImagesView ctx={ctx} ns={ns} dvs={dvs.data?.items ?? []} vms={vms.data?.items ?? []} />

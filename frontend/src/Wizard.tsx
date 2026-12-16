@@ -13,6 +13,7 @@ import { bytes, VM } from './vm';
 import { DEFAULT_IMAGE_URL, DEFAULT_S3_SECRET, DV, dvGi, dvSource, DvSourceKind, HttpHint, ImageUrlInput, usersOf } from './Storage';
 import { sourceDefaults, storedName, useImages } from './images';
 import { Field } from './ui';
+import type { InstanceType, Preference } from './InstanceTypes';
 import { t, tOpt } from './i18n';
 
 type Source = DvSourceKind | 'dv'; // dv = an existing DataVolume, cloned or attached as is
@@ -52,6 +53,11 @@ type Form = {
   sshPwauth: boolean;
   eviction: string;
   grace: number;
+  size: string; // '' = custom cores/memory, else an instancetype ref ("c/u1.large" cluster, "n/name" namespaced)
+  profile: string; // '' = none (the wizard sets virtio etc. itself), else a preference ref, same encoding
+  fwFromProfile: boolean; // firmware comes from the profile (else efi / secureBoot below)
+  tpm: boolean; // keep the profile's vTPM (false writes tpm.enabled=false)
+  virtioCd: boolean; // attach the virtio-win driver CD (Windows)
 };
 
 const DEFAULTS: Form = {
@@ -90,7 +96,51 @@ const DEFAULTS: Form = {
   sshPwauth: true,
   eviction: 'None',
   grace: 120,
+  size: '',
+  profile: '',
+  fwFromProfile: false,
+  tpm: true,
+  virtioCd: false,
 };
+
+/* ---------- sizes (instancetypes) and OS profiles (preferences) ---------- */
+
+const CLUSTER_IT = 'VirtualMachineClusterInstancetype';
+const NS_IT = 'VirtualMachineInstancetype';
+const CLUSTER_PREF = 'VirtualMachineClusterPreference';
+const NS_PREF = 'VirtualMachinePreference';
+
+/** "c/u1.large" -> { name, kind } for spec.instancetype / spec.preference. */
+function ref(v: string, pref: boolean) {
+  const [scope, ...rest] = v.split('/');
+  const name = rest.join('/');
+  return { name, kind: scope === 'n' ? (pref ? NS_PREF : NS_IT) : pref ? CLUSTER_PREF : CLUSTER_IT };
+}
+/** spec.instancetype / spec.preference of a VM -> "c/name" | "n/name" | "". */
+function refOf(r: { name?: string; kind?: string } | undefined) {
+  if (!r?.name) return '';
+  return `${r.kind && !r.kind.toLowerCase().includes('cluster') ? 'n' : 'c'}/${r.name}`;
+}
+
+export const isWindowsPref = (p?: Preference, name = '') =>
+  p?.metadata.labels?.['instancetype.kubevirt.io/os-type'] === 'windows' || ref(name, true).name.startsWith('windows');
+
+/** What a preference asks for, as far as the wizard cares. */
+function prefWants(p?: Preference) {
+  const s = p?.spec ?? {};
+  const efi = s.firmware?.preferredEfi;
+  return {
+    diskBus: (s.devices?.preferredDiskBus as string | undefined) ?? 'virtio',
+    efi: !!efi || !!s.firmware?.preferredUseEfi,
+    secureBoot: !!efi?.secureBoot || !!s.firmware?.preferredUseSecureBoot,
+    persistentEfi: !!efi?.persistent,
+    tpm: !!s.devices?.preferredTPM,
+    persistentTpm: !!s.devices?.preferredTPM?.persistent,
+    grace: s.preferredTerminationGracePeriodSeconds as number | undefined,
+    minCpu: s.requirements?.cpu?.guest as number | undefined,
+    minMem: s.requirements?.memory?.guest as string | undefined,
+  };
+}
 
 const STEPS = ['General', 'Compute', 'Storage', 'Network', 'Access', 'Review'] as const;
 const NAME_RE = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
@@ -189,13 +239,26 @@ export function fromVm(vm: VM, vms: VM[]): Form {
     sshPwauth: ci.user?.ssh_pwauth ?? true,
     eviction: t.evictionStrategy ?? DEFAULTS.eviction,
     grace: t.terminationGracePeriodSeconds ?? DEFAULTS.grace,
+    size: refOf(vm.spec?.instancetype),
+    profile: refOf(vm.spec?.preference),
+    fwFromProfile: !!vm.spec?.preference && !d.firmware,
+    tpm: d.devices?.tpm?.enabled !== false,
+    virtioCd: vols.some((v) => v.name === 'virtio-drivers'),
   };
 }
 
 /* ---------- form -> manifests ---------- */
 
-export function manifests(f: Form, ns: string): object[] {
+/** Context manifests() needs besides the form: the chosen profile and the KubeVirt version (driver CD tag). */
+export type Extra = { profile?: Preference; kubevirtVersion?: string };
+
+export function manifests(f: Form, ns: string, x: Extra = {}): object[] {
   const docs: object[] = [];
+  const want = prefWants(x.profile);
+  const win = !!f.profile && isWindowsPref(x.profile, f.profile);
+  // With a profile, disk buses come from it (Windows: sata); the wizard only forces virtio without one.
+  const bus = f.profile ? {} : { bus: 'virtio' };
+  const virtioBus = !f.profile || want.diskBus === 'virtio';
   const perfDisk = f.perf ? { cache: 'none', io: 'native' } : {};
   const sc = f.storageClass ? { storageClassName: f.storageClass } : {};
 
@@ -235,10 +298,15 @@ export function manifests(f: Form, ns: string): object[] {
       : undefined;
 
   const disks: any[] = [
-    { name: 'root', bootOrder: 1, disk: { bus: 'virtio' }, ...perfDisk },
-    ...(f.dataDisk ? [{ name: 'data', serial: 'data', disk: { bus: 'virtio' }, ...perfDisk, ...(f.perf ? { dedicatedIOThread: true } : {}) }] : []),
-    { name: 'cloudinit', disk: { bus: 'virtio' } },
+    { name: 'root', bootOrder: 1, disk: { ...bus }, ...perfDisk },
+    // a dedicated I/O thread is virtio-only (KubeVirt rejects it on sata)
+    ...(f.dataDisk ? [{ name: 'data', serial: 'data', disk: { ...bus }, ...perfDisk, ...(f.perf && virtioBus ? { dedicatedIOThread: true } : {}) }] : []),
+    // Windows has no cloud-init: no NoCloud disk; the driver CD instead, when asked for
+    ...(win ? [] : [{ name: 'cloudinit', disk: { ...bus } }]),
+    ...(f.virtioCd ? [{ name: 'virtio-drivers', cdrom: { bus: 'sata' } }] : []),
   ];
+  const firmware = f.profile && f.fwFromProfile ? {} : f.efi ? { firmware: { bootloader: { efi: { secureBoot: f.secureBoot } } } } : {};
+  const tpm = f.profile && want.tpm && !f.tpm ? { tpm: { enabled: false } } : {};
 
   docs.push({
     apiVersion: 'kubevirt.io/v1',
@@ -246,6 +314,8 @@ export function manifests(f: Form, ns: string): object[] {
     metadata: { name: f.name, namespace: ns },
     spec: {
       runStrategy: f.runStrategy,
+      ...(f.size ? { instancetype: ref(f.size, false) } : {}),
+      ...(f.profile ? { preference: ref(f.profile, true) } : {}),
       // Attached DataVolume: the VM uses it directly, so no template (and it isn't deleted with the VM).
       ...(attach ? {} : {
         dataVolumeTemplates: [
@@ -263,11 +333,14 @@ export function manifests(f: Form, ns: string): object[] {
           evictionStrategy: f.eviction,
           terminationGracePeriodSeconds: f.grace,
           domain: {
-            ...(f.efi ? { firmware: { bootloader: { efi: { secureBoot: f.secureBoot } } } } : {}),
+            ...firmware,
             ...(f.perf ? { ioThreadsPolicy: 'auto' } : {}),
-            cpu: { cores: f.cores, ...(f.cpuModel ? { model: f.cpuModel } : {}) },
-            memory: { guest: `${f.memGi}Gi` },
+            // a size (instancetype) owns vCPUs and memory: the VM may not set them too
+            ...(f.size
+              ? f.cpuModel ? { cpu: { model: f.cpuModel } } : {}
+              : { cpu: { cores: f.cores, ...(f.cpuModel ? { model: f.cpuModel } : {}) }, memory: { guest: `${f.memGi}Gi` } }),
             devices: {
+              ...tpm,
               ...(f.perf ? { blockMultiQueue: true, networkInterfaceMultiqueue: true } : {}),
               rng: {},
               ...(f.gpu ? { gpus: Array.from({ length: f.gpuCount }, (_, i) => {
@@ -286,7 +359,8 @@ export function manifests(f: Form, ns: string): object[] {
           volumes: [
             { name: 'root', dataVolume: { name: attach ? f.dv : `${f.name}-root` } },
             ...(f.dataDisk ? [{ name: 'data', persistentVolumeClaim: { claimName: `${f.name}-data` } }] : []),
-            { name: 'cloudinit', cloudInitNoCloud: { userData, ...(networkData ? { networkData } : {}) } },
+            ...(win ? [] : [{ name: 'cloudinit', cloudInitNoCloud: { userData, ...(networkData ? { networkData } : {}) } }]),
+            ...(f.virtioCd ? [{ name: 'virtio-drivers', containerDisk: { image: `quay.io/kubevirt/virtio-container-disk:${x.kubevirtVersion ?? 'latest'}` } }] : []),
           ],
         },
       },
@@ -307,6 +381,31 @@ function createPath(o: any, ns: string) {
   if (!plural) throw new Error(t("Can't create kind {kind} from the wizard", { kind: o?.kind ?? '?' }));
   const [g, v] = (o.apiVersion as string).includes('/') ? o.apiVersion.split('/') : ['', o.apiVersion];
   return `${g ? `/apis/${g}/${v}` : `/api/${v}`}/namespaces/${o.metadata?.namespace ?? ns}/${plural}`;
+}
+
+/** What a size needs from the nodes (only the demanding series need anything). */
+function sizeNeeds(it: InstanceType) {
+  const s = it.spec ?? {};
+  return [
+    s.cpu?.dedicatedCPUPlacement && t('dedicated CPUs'),
+    s.memory?.hugepages?.pageSize && t('hugepages {size}', { size: s.memory.hugepages.pageSize }),
+    ...(s.gpus ?? []).map((g) => g.deviceName),
+  ].filter(Boolean) as string[];
+}
+
+/** Sizes grouped by series, general purpose first, smallest first within a series. */
+function seriesOf(sizes: { v: string; o: InstanceType }[]) {
+  const ORDER = ['u1', 'o1'];
+  const m = new Map<string, { v: string; o: InstanceType }[]>();
+  for (const x of sizes) {
+    const prefix = x.v.startsWith('n/') ? '~ns' : x.o.metadata.name.split('.')[0];
+    const label = x.v.startsWith('n/') ? t('This namespace') : x.o.metadata.annotations?.['instancetype.kubevirt.io/displayName'] ?? prefix;
+    const key = `${ORDER.includes(prefix) ? ORDER.indexOf(prefix) : 9}|${prefix}|${label}`;
+    m.set(key, [...(m.get(key) ?? []), x]);
+  }
+  return [...m]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, list]) => [k.split('|')[2], list.sort((a, b) => (a.o.spec?.cpu?.guest ?? 0) - (b.o.spec?.cpu?.guest ?? 0) || (bytes(a.o.spec?.memory?.guest) ?? 0) - (bytes(b.o.spec?.memory?.guest) ?? 0))] as const);
 }
 
 /* ---------- UI ---------- */
@@ -376,6 +475,60 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
     retry: false,
   });
 
+  // Sizes (instancetypes) and OS profiles (preferences): cluster-wide ones plus the namespace's own.
+  const listOf = <T,>(key: string, path: string) =>
+    useQuery({ queryKey: [key, ctx, path], queryFn: () => k8s<{ items: T[] }>(ctx, path).then((l) => l.items ?? []), retry: false });
+  const IT = '/apis/instancetype.kubevirt.io/v1beta1';
+  const cTypes = listOf<InstanceType>('vmcf', `${IT}/virtualmachineclusterinstancetypes`);
+  const nTypes = listOf<InstanceType>('vmf', `${IT}/namespaces/${ns}/virtualmachineinstancetypes`);
+  const cPrefs = listOf<Preference>('vmcp', `${IT}/virtualmachineclusterpreferences`);
+  const nPrefs = listOf<Preference>('vmp', `${IT}/namespaces/${ns}/virtualmachinepreferences`);
+  const sizes = useMemo(() => [
+    ...(cTypes.data ?? []).map((o) => ({ v: `c/${o.metadata.name}`, o })),
+    ...(nTypes.data ?? []).map((o) => ({ v: `n/${o.metadata.name}`, o })),
+  ], [cTypes.data, nTypes.data]);
+  const profiles = useMemo(() => [
+    ...(cPrefs.data ?? []).map((o) => ({ v: `c/${o.metadata.name}`, o })),
+    ...(nPrefs.data ?? []).map((o) => ({ v: `n/${o.metadata.name}`, o })),
+  ], [cPrefs.data, nPrefs.data]);
+  const size = sizes.find((x) => x.v === f.size)?.o;
+  const profile = profiles.find((x) => x.v === f.profile)?.o;
+  const want = prefWants(profile);
+  const win = !!f.profile && isWindowsPref(profile, f.profile);
+  // KubeVirt version: tag of the virtio-win driver CD. vmStateStorageClass: where a persistent TPM / EFI is kept
+  // (unknown when the KubeVirt CR can't be read: then assume it isn't set).
+  const kvVersion = useQuery({
+    queryKey: ['kvversion', ctx],
+    queryFn: () => k8s<{ gitVersion?: string }>(ctx, '/apis/subresources.kubevirt.io/v1/version').then((v) => v.gitVersion),
+    retry: false,
+  });
+  const stateSc = useQuery({
+    queryKey: ['kvstatesc', ctx],
+    queryFn: () => k8s<{ items: KObj<any>[] }>(ctx, '/apis/kubevirt.io/v1/kubevirts').then((l) => (l.items?.[0]?.spec?.configuration?.vmStateStorageClass as string) ?? ''),
+    retry: false,
+  });
+  const hasStateSc = !!stateSc.data;
+
+  /** Picking a profile also sets what goes with it: Windows has no cloud-init, wants the driver CD, a long shutdown. */
+  const pickProfile = (v: string) => {
+    const p = profiles.find((x) => x.v === v)?.o;
+    const w = prefWants(p);
+    const isWin = !!v && isWindowsPref(p, v);
+    setF((o) => ({
+      ...o,
+      profile: v,
+      // persistent EFI needs vmStateStorageClass: without it, plain EFI with the profile's Secure Boot choice
+      fwFromProfile: !!v && (!w.persistentEfi || hasStateSc),
+      efi: v ? w.efi || o.efi : o.efi,
+      secureBoot: v ? w.secureBoot : o.secureBoot,
+      tpm: !w.persistentTpm || hasStateSc,
+      virtioCd: isWin && !ref(v, true).name.endsWith('.virtio'),
+      dataDisk: isWin ? false : o.dataDisk,
+      grace: v && w.grace ? w.grace : o.grace,
+    }));
+    setYaml(undefined);
+  };
+
   // GPUs and other devices the nodes offer (nvidia.com/L40S …), with how many are free in total.
   const devices = useMemo(() => {
     const m = new Map<string, number>();
@@ -394,7 +547,14 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
       !NAME_RE.test(f.name) && t('Name: lowercase letters, digits and dashes, starting and ending with a letter or digit'),
       vms.some((v) => v.metadata.name === f.name) && t('A VM named {name} already exists', { name: f.name }),
     ].filter(Boolean) as string[],
-    1: [f.cores < 1 && t('At least 1 core'), f.memGi < 1 && t('At least 1 GiB of memory')].filter(Boolean) as string[],
+    1: [
+      !f.size && f.cores < 1 && t('At least 1 core'),
+      !f.size && f.memGi < 1 && t('At least 1 GiB of memory'),
+      // the profile's minimum (KubeVirt would refuse the VM anyway, but later and less clearly)
+      want.minCpu && (size?.spec?.cpu?.guest ?? f.cores) < want.minCpu && t('The {p} profile needs at least {n} vCPU', { p: ref(f.profile, true).name, n: want.minCpu }),
+      want.minMem && (bytes(size?.spec?.memory?.guest) ?? f.memGi * 2 ** 30) < (bytes(want.minMem) ?? 0) && t('The {p} profile needs at least {m} of memory', { p: ref(f.profile, true).name, m: want.minMem }),
+      f.profile && f.tpm && want.persistentTpm && !hasStateSc && t('A persistent vTPM needs vmStateStorageClass in the KubeVirt config: turn the vTPM off or set it'),
+    ].filter(Boolean) as string[],
     2: [
       ['s3', 'http', 'registry'].includes(f.source) && !f.url.trim() && t('Image URL is required'),
       f.source === 'pvc' && !f.pvc && t('Pick the PVC to clone'),
@@ -406,11 +566,11 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
     ].filter(Boolean) as string[],
     3: [
       !!f.network && f.mac && !/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(f.mac) && t('MAC address looks wrong (aa:bb:cc:dd:ee:ff)'),
-      !!f.network && f.ipMode === 'static' && !/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(f.ip) && t('IP must be in CIDR form, e.g. 10.20.0.13/24'),
+      !win && !!f.network && f.ipMode === 'static' && !/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(f.ip) && t('IP must be in CIDR form, e.g. 10.20.0.13/24'),
       !!f.network && f.mac && vms.some((v) => (v.spec?.template?.spec?.domain?.devices?.interfaces ?? []).some((i: any) => i.macAddress?.toLowerCase() === f.mac.toLowerCase())) && t('MAC {mac} is already used by another VM', { mac: f.mac }),
-      !!f.network && f.ipMode === 'static' && vms.some((v) => staticAddrs(v).some((a) => a.split('/')[0] === f.ip.split('/')[0])) && t('IP {ip} is already used by another VM', { ip: f.ip.split('/')[0] }),
+      !win && !!f.network && f.ipMode === 'static' && vms.some((v) => staticAddrs(v).some((a) => a.split('/')[0] === f.ip.split('/')[0])) && t('IP {ip} is already used by another VM', { ip: f.ip.split('/')[0] }),
     ].filter(Boolean) as string[],
-    4: [
+    4: win ? [] : [
       !f.user.trim() && t('User name is required'),
       f.auth === 'hash' && f.hash && !f.hash.startsWith('$') && t('Hashed password should look like $6$salt$… (mkpasswd -m sha-512)'),
       f.auth === 'none' && !f.sshKey.trim() && t("Without a password, add an SSH key or you won't be able to log in"),
@@ -426,7 +586,10 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
     setYaml(undefined);
   };
 
-  const generated = useMemo(() => manifests(f, ns).map((d) => stringify(d)).join('---\n'), [f, ns]);
+  const generated = useMemo(
+    () => manifests(f, ns, { profile, kubevirtVersion: kvVersion.data }).map((d) => stringify(d)).join('---\n'),
+    [f, ns, profile, kvVersion.data],
+  );
   const text = yaml ?? generated;
 
   const create = async () => {
@@ -486,6 +649,33 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
                     {vms.map((v) => <option key={v.metadata.name} value={v.metadata.name}>{t('Copy of {name}', { name: v.metadata.name })}</option>)}
                   </select>
                 </Field>
+                <Field
+                  label={t('OS profile')}
+                  wide
+                  hint={!profiles.length
+                    ? t('No profiles on this cluster (KubeVirt common-instancetypes are off)')
+                    : f.profile
+                      ? <>{t('Disk bus {bus}, NIC {nic}, firmware, clock and Hyper-V tuning come from the profile.', { bus: want.diskBus, nic: profile?.spec?.devices?.preferredInterfaceModel ?? 'virtio' })}{win && ` ${t('Windows: no cloud-init; set the password and IP in the console at first boot.')}`}</>
+                      : t('None: the wizard sets a Linux VM up itself (virtio disks and NIC, cloud-init).')}
+                >
+                  <select value={f.profile} onChange={(e) => pickProfile(e.target.value)} disabled={!profiles.length}>
+                    <option value="">{t('None (Linux, set by the wizard)')}</option>
+                    {(['linux', 'windows', ''] as const).map((os) => {
+                      const list = profiles.filter(({ o }) => (o.metadata.labels?.['instancetype.kubevirt.io/os-type'] ?? '') === os || (os === '' && !['linux', 'windows'].includes(o.metadata.labels?.['instancetype.kubevirt.io/os-type'] ?? '')));
+                      if (!list.length) return null;
+                      return (
+                        <optgroup key={os || 'other'} label={os === 'linux' ? 'Linux' : os === 'windows' ? 'Windows' : t('Other')}>
+                          {list.map(({ v, o }) => (
+                            <option key={v} value={v}>
+                              {o.metadata.annotations?.['openshift.io/display-name'] ?? o.metadata.name} ({o.metadata.name}){v.startsWith('n/') ? ` · ${ns}` : ''}
+                            </option>
+                          ))}
+                        </optgroup>
+                      );
+                    })}
+                    {f.profile && !profile && <option value={f.profile}>{ref(f.profile, true).name}</option>}
+                  </select>
+                </Field>
                 <Field label={t('Name')} hint={t('Also names its disks: {a}-root, {a}-data', { a: f.name || '…' })}>
                   <input value={f.name} onChange={txt('name')} autoFocus />
                 </Field>
@@ -513,12 +703,37 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
 
             {step === 1 && (
               <div className="form-grid">
-                <Field label={t('vCPU cores')} hint={maxCores ? t('Largest node: {n} cores', { n: maxCores }) : undefined}>
-                  <input type="number" min={1} value={f.cores} onChange={num('cores')} />
+                <Field
+                  label={t('Size')}
+                  wide
+                  hint={size
+                    ? <>{t('{c} vCPU · {m} memory, from the instancetype.', { c: size.spec?.cpu?.guest ?? '?', m: size.spec?.memory?.guest ?? '?' })}{sizeNeeds(size).length > 0 && ` ${t('Needs: {list}.', { list: sizeNeeds(size).join(', ') })}`}</>
+                    : sizes.length ? t('Custom: set vCPUs and memory below, or pick a size (instancetype).') : t('No sizes on this cluster (KubeVirt common-instancetypes are off)')}
+                >
+                  <select value={f.size} onChange={txt('size')} disabled={!sizes.length && !f.size}>
+                    <option value="">{t('Custom')}</option>
+                    {seriesOf(sizes).map(([series, list]) => (
+                      <optgroup key={series} label={series}>
+                        {list.map(({ v, o }) => (
+                          <option key={v} value={v}>
+                            {o.metadata.name} · {o.spec?.cpu?.guest} vCPU · {o.spec?.memory?.guest}{sizeNeeds(o).length ? ` · ${t('needs {list}', { list: sizeNeeds(o).join(', ') })}` : ''}{v.startsWith('n/') ? ` · ${ns}` : ''}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                    {f.size && !size && <option value={f.size}>{ref(f.size, false).name}</option>}
+                  </select>
                 </Field>
-                <Field label={t('Memory (GiB)')} hint={maxMemGi ? t('Largest node: {n} GiB', { n: maxMemGi }) : undefined}>
-                  <input type="number" min={1} value={f.memGi} onChange={num('memGi')} />
-                </Field>
+                {!f.size && (
+                  <>
+                    <Field label={t('vCPU cores')} hint={maxCores ? t('Largest node: {n} cores', { n: maxCores }) : undefined}>
+                      <input type="number" min={1} value={f.cores} onChange={num('cores')} />
+                    </Field>
+                    <Field label={t('Memory (GiB)')} hint={maxMemGi ? t('Largest node: {n} GiB', { n: maxMemGi }) : undefined}>
+                      <input type="number" min={1} value={f.memGi} onChange={num('memGi')} />
+                    </Field>
+                  </>
+                )}
                 <Field label={t('CPU model')} hint={t('host-passthrough: fastest, but the VM can only move to identical hosts')}>
                   <select value={f.cpuModel} onChange={txt('cpuModel')}>
                     <option value="host-passthrough">host-passthrough</option>
@@ -526,11 +741,31 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
                     <option value="">{t('cluster default')}</option>
                   </select>
                 </Field>
-                <Field label={t('Firmware')}>
-                  <select value={f.efi ? (f.secureBoot ? 'sb' : 'efi') : 'bios'} onChange={(e) => (set('efi', e.target.value !== 'bios'), set('secureBoot', e.target.value === 'sb'))}>
+                <Field
+                  label={t('Firmware')}
+                  hint={f.profile && want.persistentEfi && !hasStateSc ? t('The profile keeps EFI variables on a volume, which needs vmStateStorageClass (not set): plain UEFI instead.') : undefined}
+                >
+                  <select
+                    value={f.profile && f.fwFromProfile ? 'profile' : f.efi ? (f.secureBoot ? 'sb' : 'efi') : 'bios'}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setF((o) => ({ ...o, fwFromProfile: v === 'profile', efi: v === 'profile' ? o.efi : v !== 'bios', secureBoot: v === 'profile' ? o.secureBoot : v === 'sb' }));
+                      setYaml(undefined);
+                    }}
+                  >
+                    {f.profile && <option value="profile">{t('From the profile')}{want.efi ? ` (UEFI${want.secureBoot ? ' + Secure Boot' : ''}${want.persistentEfi ? `, ${t('persistent')}` : ''})` : ''}</option>}
                     <option value="efi">UEFI</option><option value="sb">UEFI + Secure Boot</option><option value="bios">BIOS</option>
                   </select>
                 </Field>
+                {f.profile && want.tpm && (
+                  <label className="check">
+                    <input type="checkbox" checked={f.tpm} onChange={chk('tpm')} />
+                    <span>
+                      {t('Virtual TPM')}
+                      <small>{want.persistentTpm ? (hasStateSc ? t('From the profile, kept on a volume ({sc})', { sc: stateSc.data! }) : t('The profile wants a persistent one, which needs vmStateStorageClass (not set)')) : t('From the profile')}</small>
+                    </span>
+                  </label>
+                )}
                 <Field label="GPU" hint={devices.length ? t('Passed through to the VM (claims whole cards)') : t('No GPUs or devices advertised by the nodes')}>
                   <select value={f.gpu} onChange={txt('gpu')} disabled={!devices.length}>
                     <option value="">{t('None')}</option>
@@ -571,7 +806,7 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
                   </select>
                 </Field>
                 {!(f.source === 'dv' && f.dvMode === 'attach') && (
-                  <Field label={t('Root disk size (GiB)')} hint={t('cloud-init grows / to this at first boot')}>
+                  <Field label={t('Root disk size (GiB)')} hint={win ? t('At least the image size; extend C: in Windows afterwards') : t('cloud-init grows / to this at first boot')}>
                     <input type="number" min={1} value={f.rootGi} onChange={num('rootGi')} />
                   </Field>
                 )}
@@ -636,6 +871,15 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
                     {scs.data?.items.map((s) => <option key={s.metadata.name}>{s.metadata.name}</option>)}
                   </select>
                 </Field>
+                {win && (
+                  <label className="check wide">
+                    <input type="checkbox" checked={f.virtioCd} onChange={chk('virtioCd')} />
+                    <span>
+                      {t('virtio-win driver CD')}
+                      <small>{t('quay.io/kubevirt/virtio-container-disk:{v}, as a CD: install the guest tools, then switch to the .virtio profile.', { v: kvVersion.data ?? 'latest' })}</small>
+                    </span>
+                  </label>
+                )}
                 <label className="check wide">
                   <input type="checkbox" checked={f.dataDisk} onChange={chk('dataDisk')} />
                   <span>
@@ -668,6 +912,10 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
                     <Field label={t('MAC address')} hint={t("Fixed, so the guest's network config can match it")}>
                       <input value={f.mac} onChange={txt('mac')} className="mono" />
                     </Field>
+                    {win ? (
+                      <p className="muted sub wide">{t('Windows: set the IP address inside the guest (no cloud-init).')}{f.ip ? ` ${t('Next free one here: {ip}.', { ip: f.ip })}` : ''}</p>
+                    ) : (
+                    <>
                     <Field label={t('Addressing')}>
                       <select value={f.ipMode} onChange={txt('ipMode')}>
                         <option value="static">{t('Static (cloud-init)')}</option>
@@ -682,12 +930,21 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
                         <Field label={t('Guest NIC name')}><input value={f.nic} onChange={txt('nic')} className="mono" /></Field>
                       </>
                     )}
+                    </>
+                    )}
                   </>
                 )}
               </div>
             )}
 
-            {step === 4 && (
+            {step === 4 && win && (
+              <div className="form-grid">
+                <p className="muted wide">
+                  {t('Windows images have no cloud-init: the user, password and SSH settings here don’t apply. A generalized (sysprepped) image asks for the Administrator password at first boot: open the VNC console.')}
+                </p>
+              </div>
+            )}
+            {step === 4 && !win && (
               <div className="form-grid">
                 <Field label={t('User')} hint={t('Created by cloud-init with passwordless sudo')}>
                   <input value={f.user} onChange={txt('user')} />
@@ -722,8 +979,8 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
             {step === 5 && (
               <div className="review">
                 <div className="review-sum">
-                  <b>{f.name}</b> · {f.cores} vCPU · {f.memGi} GiB{f.gpu && ` · ${f.gpuCount}× ${f.gpu.split('/')[1]}`} · {t('root')} {f.source === 'dv' && f.dvMode === 'attach' ? f.dv : `${f.rootGi} GiB`}{f.dataDisk && ` + ${t('data')} ${f.dataGi} GiB`}
-                  {' · '}{f.network ? `${f.network}${f.ipMode === 'static' ? ` ${f.ip}` : ''}` : t('pod network')} · {f.runStrategy === 'Always' ? t('starts right away') : f.runStrategy}
+                  <b>{f.name}</b>{f.profile && ` · ${ref(f.profile, true).name}`} · {size ? `${ref(f.size, false).name} (${size.spec?.cpu?.guest} vCPU · ${size.spec?.memory?.guest})` : `${f.cores} vCPU · ${f.memGi} GiB`}{f.gpu && ` · ${f.gpuCount}× ${f.gpu.split('/')[1]}`} · {t('root')} {f.source === 'dv' && f.dvMode === 'attach' ? f.dv : `${f.rootGi} GiB`}{f.dataDisk && ` + ${t('data')} ${f.dataGi} GiB`}
+                  {' · '}{f.network ? `${f.network}${f.ipMode === 'static' && !win ? ` ${f.ip}` : ''}` : t('pod network')} · {f.runStrategy === 'Always' ? t('starts right away') : f.runStrategy}
                 </div>
                 <div className="review-head">
                   <span className="muted sub">{t('This is what will be created. You can edit it; changes in the form reset it.')}</span>

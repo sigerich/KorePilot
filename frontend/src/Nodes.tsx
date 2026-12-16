@@ -302,33 +302,7 @@ export function NodeDetail({ ctx, node, vms, vmis }: { ctx: string; node: Node; 
           })()}
         />
 
-        <Card
-          title={t('Virtualization')}
-          extra={<span className={`pill ${vmSchedulable(node) ? 'live' : 'down'}`}>{vmSchedulable(node) ? t('Can run VMs') : t('Cannot run VMs')}</span>}
-        >
-          <KV rows={[
-            [t('Host CPU'), hostModel && <span>{hostModel}{vendor && <span className="muted"> · {vendor}</span>}</span>],
-            [t('TSC frequency'), tsc && `${(Number(tsc) / 1e9).toFixed(2)} GHz${L['cpu-timer.node.kubevirt.io/tsc-scalable'] === 'true' ? ` · ${t('scalable')}` : ''}`],
-            ['KVM', kvDev('kvm')],
-            ['vhost-net', kvDev('vhost-net')],
-            ['TUN', kvDev('tun')],
-            ['AMD SEV', kvDev('sev')],
-            [t('CPU manager'), L['kubevirt.io/cpumanager'] && (L['kubevirt.io/cpumanager'] === 'true' ? t('enabled (dedicated CPUs possible)') : t('disabled'))],
-            ['KSM', L['kubevirt.io/ksm-enabled'] && (L['kubevirt.io/ksm-enabled'] === 'true' ? t('enabled') : t('disabled'))],
-            [t('Machine types'), machineTypes.length ? machineTypes.filter((m) => !m.startsWith('pc-')).join(', ') + ' · ' + t('{n} total', { n: machineTypes.length }) : undefined],
-            [t('CPU models'), cpuModels.length ? (
-              <span>
-                {t('{n} usable', { n: cpuModels.length })}{' '}
-                <button className="linkish" onClick={() => setShowModels(!showModels)}>{showModels ? t('hide') : t('show')}</button>
-                {showModels && <span className="chips models">{cpuModels.map((m) => <span key={m} className="chip">{m}</span>)}</span>}
-              </span>
-            ) : undefined],
-            [t('CPU features'), cpuFeatures.length ? t('{n} advertised', { n: cpuFeatures.length }) : undefined],
-            ['virt-handler', heartbeat && <span title={heartbeat}>{t('heartbeat {age} ago', { age: age(heartbeat) })}</span>],
-          ]} />
-        </Card>
-
-        <Card title={t('Virtual machines on this node')}>
+        <Card title={t('Virtual machines on this node')} full>
           {!load?.vms.length ? (
             <p className="muted">{t('No VMs running here.')}</p>
           ) : (
@@ -351,6 +325,34 @@ export function NodeDetail({ ctx, node, vms, vmis }: { ctx: string; node: Node; 
               </tbody>
             </table>
           )}
+        </Card>
+
+        {/* full width, two columns: next to a short card it left a tall empty box */}
+        <Card
+          title={t('Virtualization')}
+          full
+          extra={<span className={`pill ${vmSchedulable(node) ? 'live' : 'down'}`}>{vmSchedulable(node) ? t('Can run VMs') : t('Cannot run VMs')}</span>}
+        >
+          <KV cols={2} rows={[
+            [t('Host CPU'), hostModel && <span>{hostModel}{vendor && <span className="muted"> · {vendor}</span>}</span>],
+            [t('TSC frequency'), tsc && `${(Number(tsc) / 1e9).toFixed(2)} GHz${L['cpu-timer.node.kubevirt.io/tsc-scalable'] === 'true' ? ` · ${t('scalable')}` : ''}`],
+            ['KVM', kvDev('kvm')],
+            ['vhost-net', kvDev('vhost-net')],
+            ['TUN', kvDev('tun')],
+            ['AMD SEV', kvDev('sev')],
+            [t('CPU manager'), L['kubevirt.io/cpumanager'] && (L['kubevirt.io/cpumanager'] === 'true' ? t('enabled (dedicated CPUs possible)') : t('disabled'))],
+            ['KSM', L['kubevirt.io/ksm-enabled'] && (L['kubevirt.io/ksm-enabled'] === 'true' ? t('enabled') : t('disabled'))],
+            [t('Machine types'), machineTypes.length ? machineTypes.filter((m) => !m.startsWith('pc-')).join(', ') + ' · ' + t('{n} total', { n: machineTypes.length }) : undefined],
+            [t('CPU models'), cpuModels.length ? (
+              <span>
+                {t('{n} usable', { n: cpuModels.length })}{' '}
+                <button className="linkish" onClick={() => setShowModels(!showModels)}>{showModels ? t('hide') : t('show')}</button>
+                {showModels && <span className="chips models">{cpuModels.map((m) => <span key={m} className="chip">{m}</span>)}</span>}
+              </span>
+            ) : undefined],
+            [t('CPU features'), cpuFeatures.length ? t('{n} advertised', { n: cpuFeatures.length }) : undefined],
+            ['virt-handler', heartbeat && <span title={heartbeat}>{t('heartbeat {age} ago', { age: age(heartbeat) })}</span>],
+          ]} />
         </Card>
 
         <Card title={t('Conditions')} full>
