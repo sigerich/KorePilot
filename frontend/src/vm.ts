@@ -1,0 +1,118 @@
+// VM / VMI types and small helpers shared by the list and the detail page.
+import { KObj } from './k8s';
+
+export type Topo = { sockets?: number; cores?: number; threads?: number };
+type Res = { requests?: Record<string, string>; limits?: Record<string, string> };
+export type Condition = { type: string; status: string; reason?: string; message?: string; lastTransitionTime?: string | null; lastProbeTime?: string | null };
+
+export type VM = KObj<
+  {
+    runStrategy?: string;
+    running?: boolean;
+    instancetype?: { name: string; kind?: string };
+    preference?: { name: string; kind?: string };
+    dataVolumeTemplates?: any[];
+    template?: { metadata?: any; spec?: any };
+  },
+  { printableStatus?: string; ready?: boolean; conditions?: Condition[]; runStrategy?: string; volumeSnapshotStatuses?: { name: string; enabled: boolean; reason?: string }[] }
+>;
+
+export type VMIInterface = {
+  name?: string;
+  interfaceName?: string;
+  ipAddress?: string;
+  ipAddresses?: string[];
+  mac?: string;
+  linkState?: string;
+  infoSource?: string;
+};
+
+export type VMI = KObj<
+  any,
+  {
+    phase?: string;
+    nodeName?: string;
+    interfaces?: VMIInterface[];
+    currentCPUTopology?: Topo;
+    memory?: { guestAtBoot?: string; guestCurrent?: string; guestRequested?: string; memoryOverhead?: string };
+    conditions?: Condition[];
+    guestOSInfo?: { prettyName?: string; kernelRelease?: string; machine?: string };
+    machine?: { type?: string };
+    qosClass?: string;
+    launcherContainerImageVersion?: string;
+    migrationMethod?: string;
+    migrationState?: { completed?: boolean; failed?: boolean; startTimestamp?: string; endTimestamp?: string; targetNode?: string; sourceNode?: string };
+    phaseTransitionTimestamps?: { phase: string; phaseTransitionTimestamp: string }[];
+    volumeStatus?: {
+      name: string;
+      target?: string;
+      size?: number;
+      persistentVolumeClaimInfo?: { claimName?: string; accessModes?: string[]; capacity?: { storage?: string }; volumeMode?: string };
+    }[];
+  }
+>;
+
+// printableStatus -> Kontinuum pill tone
+export function tone(st: string) {
+  if (st === 'Running') return 'live';
+  if (st === 'Stopped' || st === '-') return 'idle';
+  if (/^(Err|Error)|CrashLoop|Unschedulable|Failed/i.test(st)) return 'down';
+  return 'warn'; // Starting, Stopping, Migrating, Provisioning, Paused, WaitingForVolumeBinding…
+}
+
+// Kubernetes quantity ("72Gi", "512M", "1.5Gi") -> bytes
+export function bytes(q?: string) {
+  const m = q?.match(/^([\d.]+)\s*([KMGTPE]i?)?$/);
+  if (!m) return undefined;
+  const pow = 'KMGTPE'.indexOf(m[2]?.[0] ?? '') + 1;
+  return Number(m[1]) * (m[2]?.endsWith('i') ? 1024 : 1000) ** pow;
+}
+export function fmtBytes(b?: number) {
+  if (b === undefined) return undefined;
+  const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let i = 0;
+  while (b >= 1024 && i < u.length - 1) (b /= 1024), i++;
+  return `${Number.isInteger(b) ? b : b.toFixed(1)} ${u[i]}`;
+}
+export const vcpus = (t?: Topo) => (t ? (t.sockets ?? 1) * (t.cores ?? 1) * (t.threads ?? 1) : undefined);
+
+// Live values from the running VMI (reflect hotplug), else what the VM spec asks for.
+export function sizing(v: VM, vmi?: VMI) {
+  const d = v.spec?.template?.spec?.domain;
+  const r: Res | undefined = d?.resources;
+  const cpu = vcpus(vmi?.status?.currentCPUTopology) ?? vcpus(d?.cpu) ?? r?.requests?.cpu ?? r?.limits?.cpu;
+  const mem = fmtBytes(
+    bytes(vmi?.status?.memory?.guestCurrent) ?? bytes(d?.memory?.guest) ?? bytes(r?.requests?.memory) ?? bytes(r?.limits?.memory),
+  );
+  return { cpu, mem, it: v.spec?.instancetype?.name };
+}
+
+export const runStrategy = (v: VM) => v.spec?.runStrategy ?? (v.spec?.running === undefined ? undefined : v.spec.running ? 'Always' : 'Halted');
+
+// What each run strategy means, shown next to it on the detail page.
+export const RUN_STRATEGY_HELP: Record<string, string> = {
+  Always: 'Always running: restarted if it stops or crashes',
+  RerunOnFailure: 'Restarted only if it fails; a clean guest shutdown stays stopped',
+  Once: 'Runs once; not restarted on failure or shutdown',
+  Manual: 'Only started and stopped by hand',
+  Halted: 'Kept stopped',
+};
+
+// "3d 4h", "12m", "40s"
+export function age(ts?: string | null) {
+  if (!ts) return undefined;
+  let s = Math.max(0, Math.floor((Date.now() - Date.parse(ts)) / 1000));
+  const parts: string[] = [];
+  for (const [u, n] of [['d', 86400], ['h', 3600], ['m', 60]] as const) {
+    if (s >= n) parts.push(`${Math.floor(s / n)}${u}`), (s %= n);
+    if (parts.length === 2) break;
+  }
+  return parts.length ? parts.join(' ') : `${s}s`;
+}
+
+// CPU quantity ("64", "2442m", "0.5") -> cores
+export function cores(q?: string) {
+  if (!q) return undefined;
+  return q.endsWith('m') ? Number(q.slice(0, -1)) / 1000 : q.endsWith('n') ? Number(q.slice(0, -1)) / 1e9 : Number(q);
+}
+export const fmtCores = (c?: number) => (c === undefined ? undefined : `${Number.isInteger(c) ? c : c < 10 ? c.toFixed(2) : c.toFixed(1)} cores`);

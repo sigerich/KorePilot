@@ -1,3 +1,5 @@
-token
-korepilot-linux-amd64
+/korepilot
+frontend/node_modules
+backend/web/dist/assets
 kubeconfig.yaml
+korepilot
