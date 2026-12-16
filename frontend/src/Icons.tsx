@@ -79,6 +79,21 @@ export const IconTrash = (p: P) => (
 export const IconNetwork = (p: P) => (
   <svg {...base(p)}><rect x="9" y="3" width="6" height="5" rx="1" /><rect x="3" y="16" width="6" height="5" rx="1" /><rect x="15" y="16" width="6" height="5" rx="1" /><path d="M12 8v4M6 16v-2h12v2" /></svg>
 );
+export const IconDisk = (p: P) => (
+  <svg {...base(p)}><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5" /><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3" /></svg>
+);
+export const IconCamera = (p: P) => (
+  <svg {...base(p)}><path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><circle cx="12" cy="13" r="3.5" /></svg>
+);
+export const IconRestore = (p: P) => (
+  <svg {...base(p)}><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
+);
 export const IconPlus = (p: P) => (
   <svg {...base(p)}><path d="M12 5v14M5 12h14" /></svg>
+);
+export const IconUpload = (p: P) => (
+  <svg {...base(p)}><path d="M12 15V4" /><path d="m7 9 5-5 5 5" /><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" /></svg>
+);
+export const IconImage = (p: P) => (
+  <svg {...base(p)}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18" /><circle cx="7" cy="6.5" r=".6" /><path d="M8 14h8" /><path d="M8 17h5" /></svg>
 );

@@ -1,0 +1,8 @@
+# never send credentials or local builds into the image context
+kubeconfig.yaml
+*.kubeconfig
+.git
+korepilot
+**/node_modules
+backend/web/dist
+deploy

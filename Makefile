@@ -1,5 +1,5 @@
 # korepilot — React-first KubeVirt UI + minimal Go proxy using your local kubeconfig
-.PHONY: deps dev-backend dev-frontend build run clean
+.PHONY: deps dev-backend dev-frontend build run clean image push deploy
 
 deps:            ## one-time: Go + npm deps
 	cd backend && go get k8s.io/client-go@latest && go mod tidy
@@ -17,6 +17,21 @@ build:           ## single binary with the SPA embedded -> ./korepilot
 
 run: build
 	./korepilot $(ARGS)
+
+IMAGE ?= ghcr.io/sigerich/korepilot
+TAG   ?= 0.1.0
+NS    ?= korepilot
+ENGINE ?= $(shell command -v podman || command -v docker)
+
+image:           ## container image (token mode in a cluster)
+	$(ENGINE) build -t $(IMAGE):$(TAG) .
+
+push: image
+	$(ENGINE) push $(IMAGE):$(TAG)
+
+deploy:          ## helm install/upgrade into $(NS)
+	helm upgrade --install korepilot deploy/helm/korepilot -n $(NS) --create-namespace \
+	  --set image.repository=$(IMAGE) --set image.tag=$(TAG) $(HELM_ARGS)
 
 clean:
 	rm -f korepilot

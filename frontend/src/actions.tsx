@@ -3,10 +3,11 @@
 // call (or a DELETE), shown only when it makes sense for the VM's current state.
 import { CSSProperties, MouseEvent as RMouseEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import {
-  IconCode, IconMonitor, IconMore, IconMove, IconPause, IconPlay, IconPower, IconRefresh, IconSnow, IconStop, IconTerminal, IconTrash, IconX,
+  IconCamera, IconCode, IconMonitor, IconMore, IconMove, IconPause, IconPlay, IconPower, IconRefresh, IconSnow, IconStop, IconTerminal, IconTrash, IconX,
 } from './Icons';
 import { k8s } from './k8s';
 import { VM, VMI } from './vm';
+import { t } from './i18n';
 
 export type TermKind = 'vnc' | 'serial';
 
@@ -53,51 +54,51 @@ export const ACTIONS: Def[] = [
   { key: 'start', label: 'Start', icon: IconPlay, on: 'vm', sub: 'start', show: (s) => !s.exists },
   {
     key: 'stop', label: 'Stop', icon: IconStop, on: 'vm', sub: 'stop', danger: true,
-    confirm: (n) => `Shut down ${n}? The guest gets an ACPI power-off and its grace period to stop cleanly. The run strategy becomes Halted, so it stays off.`,
+    confirm: (n) => t('Shut down {n}? The guest gets an ACPI power-off and its grace period to stop cleanly. The run strategy becomes Halted, so it stays off.', { n }),
     show: (s) => s.exists && !s.stopping,
   },
   {
     key: 'force-stop', label: 'Force stop', icon: IconPower, on: 'vm', sub: 'stop', body: { gracePeriod: 0 }, danger: true,
-    confirm: (n) => `Force stop ${n}? It is powered off immediately, like pulling the plug: unsaved data in the guest is lost.`,
+    confirm: (n) => t('Force stop {n}? It is powered off immediately, like pulling the plug: unsaved data in the guest is lost.', { n }),
     show: (s) => s.exists,
   },
   {
     key: 'restart', label: 'Restart', icon: IconRefresh, on: 'vm', sub: 'restart', danger: true,
-    confirm: (n) => `Restart ${n}? The guest is shut down cleanly and a new instance is started (it may land on another node).`,
+    confirm: (n) => t('Restart {n}? The guest is shut down cleanly and a new instance is started (it may land on another node).', { n }),
     show: (s) => s.exists && !s.stopping,
   },
   {
     key: 'force-restart', label: 'Force restart', icon: IconRefresh, on: 'vm', sub: 'restart', body: { gracePeriod: 0 }, danger: true,
-    confirm: (n) => `Force restart ${n}? The instance is killed immediately and a new one started: unsaved data in the guest is lost.`,
+    confirm: (n) => t('Force restart {n}? The instance is killed immediately and a new one started: unsaved data in the guest is lost.', { n }),
     show: (s) => s.exists,
   },
   {
     key: 'softreboot', label: 'Reboot guest', icon: IconRefresh, on: 'vmi', sub: 'softreboot',
-    confirm: (n) => `Reboot the OS inside ${n}? Same instance, same node: the guest reboots itself (via the guest agent, or ACPI).`,
+    confirm: (n) => t('Reboot the OS inside {n}? Same instance, same node: the guest reboots itself (via the guest agent, or ACPI).', { n }),
     show: (s) => s.running && !s.paused,
   },
   {
     key: 'pause', label: 'Pause', icon: IconPause, on: 'vmi', sub: 'pause',
-    confirm: (n) => `Pause ${n}? Its vCPUs are suspended: it keeps its memory but stops running and answering on the network until unpaused.`,
+    confirm: (n) => t('Pause {n}? Its vCPUs are suspended: it keeps its memory but stops running and answering on the network until unpaused.', { n }),
     show: (s) => s.running && !s.paused,
   },
   { key: 'unpause', label: 'Unpause', icon: IconPlay, on: 'vmi', sub: 'unpause', show: (s) => s.paused },
   {
     key: 'freeze', label: 'Freeze filesystems', icon: IconSnow, on: 'vmi', sub: 'freeze', body: { unfreezeTimeout: '5m' },
-    confirm: (n) => `Freeze the filesystems of ${n}? Writes inside the guest block until you unfreeze (automatic after 5 minutes). Used for consistent backups / snapshots.`,
+    confirm: (n) => t('Freeze the filesystems of {n}? Writes inside the guest block until you unfreeze (automatic after 5 minutes). Used for consistent backups / snapshots.', { n }),
     show: (s) => s.running && !s.paused && !s.frozen,
-    disabled: (s) => (s.agent ? undefined : 'Needs the QEMU guest agent'),
+    disabled: (s) => (s.agent ? undefined : t('Needs the QEMU guest agent')),
   },
   { key: 'unfreeze', label: 'Unfreeze filesystems', icon: IconSnow, on: 'vmi', sub: 'unfreeze', show: (s) => s.frozen },
   {
     key: 'migrate', label: 'Migrate', icon: IconMove, on: 'vm', sub: 'migrate',
-    confirm: (n) => `Live-migrate ${n} to another node? It keeps running during the move.`,
+    confirm: (n) => t('Live-migrate {n} to another node? It keeps running during the move.', { n }),
     show: (s) => s.running && !s.paused,
-    disabled: (s) => (s.migratable && !s.migratable.ok ? s.migratable.why ?? 'Not live-migratable' : undefined),
+    disabled: (s) => (s.migratable && !s.migratable.ok ? s.migratable.why ?? t('Not live-migratable') : undefined),
   },
   {
     key: 'delete', label: 'Delete VM', icon: IconTrash, on: 'delete', danger: true,
-    confirm: (n) => `Delete ${n}? The VM is removed, along with the DataVolumes it created from its templates. This cannot be undone.`,
+    confirm: (n) => t('Delete {n}? The VM is removed, along with the DataVolumes it created from its templates. This cannot be undone.', { n }),
     show: () => true,
   },
 ];
@@ -117,15 +118,15 @@ function Confirm({ def, name, busy, onOk, onCancel }: { def: Def; name: string; 
     <div className="modal-backdrop" onClick={onCancel}>
       <div className="dialog" onClick={(e) => e.stopPropagation()}>
         <div className="dialog-head">
-          <h2>{def.label}</h2>
-          <button className="icon-btn" onClick={onCancel} aria-label="Close"><IconX /></button>
+          <h2>{t(def.label)}</h2>
+          <button className="icon-btn" onClick={onCancel} aria-label={t('Close')}><IconX /></button>
         </div>
         <p className="dialog-body">{def.confirm!(name)}</p>
         <div className="dialog-foot">
           <span className="spacer" />
-          <button className="btn" onClick={onCancel}>Cancel</button>
+          <button className="btn" onClick={onCancel}>{t('Cancel')}</button>
           <button className={`btn ${def.danger ? 'btn-danger solid' : 'btn-primary'}`} disabled={busy} onClick={onOk} autoFocus>
-            {busy ? 'Working…' : def.label}
+            {busy ? t('Working…') : t(def.label)}
           </button>
         </div>
       </div>
@@ -137,7 +138,7 @@ function Confirm({ def, name, busy, onOk, onCancel }: { def: Def; name: string; 
  * Action bar for one VM. `primary` keys are shown as buttons, everything else that applies goes in the "More" menu.
  * compact = icon buttons (list rows); otherwise labelled buttons (detail page).
  */
-export function VmActions({ ctx, vm, vmi, onTerm, onYaml, onError, onDeleted, compact }: {
+export function VmActions({ ctx, vm, vmi, onTerm, onYaml, onError, onDeleted, onSnapshot, compact }: {
   ctx: string;
   vm: VM;
   vmi?: VMI;
@@ -145,6 +146,7 @@ export function VmActions({ ctx, vm, vmi, onTerm, onYaml, onError, onDeleted, co
   onYaml?: () => void;
   onError: (msg?: string) => void;
   onDeleted?: () => void;
+  onSnapshot?: () => void; // shown when the snapshot API is there
   compact?: boolean;
 }) {
   const s = vmState(vm, vmi);
@@ -170,7 +172,7 @@ export function VmActions({ ctx, vm, vmi, onTerm, onYaml, onError, onDeleted, co
       onError(undefined);
       if (a.on === 'delete') onDeleted?.();
     } catch (e: any) {
-      onError(`${a.label} ${vm.metadata.name}: ${e.message}`);
+      onError(`${t(a.label)} ${vm.metadata.name}: ${e.message}`);
     } finally {
       setBusy(undefined);
       setAsk(undefined);
@@ -196,12 +198,12 @@ export function VmActions({ ctx, vm, vmi, onTerm, onYaml, onError, onDeleted, co
   const btn = (a: Def) => {
     const why = a.disabled?.(s);
     return compact ? (
-      <button key={a.key} className={`icon-btn ${a.danger ? 'danger' : ''}`} title={why ?? a.label} disabled={!!why || !!busy} onClick={() => trigger(a)}>
+      <button key={a.key} className={`icon-btn ${a.danger ? 'danger' : ''}`} title={why ?? t(a.label)} disabled={!!why || !!busy} onClick={() => trigger(a)}>
         <a.icon />
       </button>
     ) : (
       <button key={a.key} className={`btn btn-sm ${a.danger ? 'btn-danger' : ''}`} title={why} disabled={!!why || !!busy} onClick={() => trigger(a)}>
-        <a.icon /> {busy === a.key ? '…' : a.label}
+        <a.icon /> {busy === a.key ? '…' : t(a.label)}
       </button>
     );
   };
@@ -210,20 +212,28 @@ export function VmActions({ ctx, vm, vmi, onTerm, onYaml, onError, onDeleted, co
     <>
       {primary.map(btn)}
       {s.running && (
-        <button className="btn btn-sm" title="Serial console" onClick={() => onTerm('serial')}><IconTerminal /> Console</button>
+        <button className="btn btn-sm" title={t('Serial console')} onClick={() => onTerm('serial')}><IconTerminal /> {t('Console')}</button>
       )}
       {s.running && (
-        <button className="btn btn-sm" title="Graphical console (VNC)" onClick={() => onTerm('vnc')}><IconMonitor /> VNC</button>
+        <button className="btn btn-sm" title={t('Graphical console (VNC)')} onClick={() => onTerm('vnc')}><IconMonitor /> VNC</button>
       )}
       {onYaml && !compact && <button className="btn btn-sm" onClick={onYaml}><IconCode /> YAML</button>}
       <div className="menu-wrap" ref={menuRef}>
         {compact ? (
-          <button className="icon-btn" title="More actions" aria-haspopup="menu" aria-expanded={menu} onClick={toggleMenu}><IconMore /></button>
+          <button className="icon-btn" title={t('More actions')} aria-haspopup="menu" aria-expanded={menu} onClick={toggleMenu}><IconMore /></button>
         ) : (
-          <button className="btn btn-sm" aria-haspopup="menu" aria-expanded={menu} onClick={toggleMenu}><IconMore /> More</button>
+          <button className="btn btn-sm" aria-haspopup="menu" aria-expanded={menu} onClick={toggleMenu}><IconMore /> {t('More')}</button>
         )}
         {menu && (
           <div className="menu" role="menu" style={pos}>
+            {onSnapshot && (
+              <>
+                <button role="menuitem" className="menu-item" disabled={!!busy} onClick={() => (setMenu(false), onSnapshot())}>
+                  <IconCamera /><span>{t('Take snapshot')}</span>
+                </button>
+                <div className="menu-sep" />
+              </>
+            )}
             {rest.map((a, i) => {
               const why = a.disabled?.(s);
               const sep = a.key === 'delete' && i > 0;
@@ -232,7 +242,7 @@ export function VmActions({ ctx, vm, vmi, onTerm, onYaml, onError, onDeleted, co
                   {sep && <div className="menu-sep" />}
                   <button role="menuitem" className={`menu-item ${a.danger ? 'danger' : ''}`} disabled={!!why || !!busy} title={why} onClick={() => trigger(a)}>
                     <a.icon />
-                    <span>{a.label}{why && <small>{why}</small>}</span>
+                    <span>{t(a.label)}{why && <small>{why}</small>}</span>
                   </button>
                 </div>
               );
@@ -240,7 +250,7 @@ export function VmActions({ ctx, vm, vmi, onTerm, onYaml, onError, onDeleted, co
             {compact && onYaml && (
               <>
                 <div className="menu-sep" />
-                <button role="menuitem" className="menu-item" onClick={() => (setMenu(false), onYaml())}><IconCode /><span>View YAML</span></button>
+                <button role="menuitem" className="menu-item" onClick={() => (setMenu(false), onYaml())}><IconCode /><span>{t('View YAML')}</span></button>
               </>
             )}
           </div>

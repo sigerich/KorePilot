@@ -1,0 +1,70 @@
+# Envoy in front of KorePilot, terminating TLS. Static v3 config: merge the listener/cluster into yours.
+#
+# What KorePilot needs from the proxy:
+#  - WebSocket upgrades (VNC and serial consoles)                     -> upgrade_configs
+#  - long-lived responses (watch streams stay open for minutes)       -> route timeout 0s, generous idle timeouts
+#  - the original Host header (the backend refuses cross-origin
+#    writes by comparing Origin with Host / X-Forwarded-Host)         -> no host_rewrite (Envoy keeps Host by default)
+#  - X-Forwarded-Proto: https                                         -> set by Envoy at the edge (use_remote_address)
+#  - its own hostname, served from "/" (the SPA calls /api and /k8s)  -> no path prefix
+# HTTP/2 to the browser (alpn h2) removes the 6-connections-per-host limit of HTTP/1.1, which the
+# console's many watch streams otherwise hit.
+static_resources:
+  listeners:
+    - name: https
+      address: { socket_address: { address: 0.0.0.0, port_value: 443 } }
+      listener_filters:                   # reads SNI so the server_names match below works
+        - name: envoy.filters.listener.tls_inspector
+          typed_config:
+            "@type": type.googleapis.com/envoy.extensions.filters.listener.tls_inspector.v3.TlsInspector
+      filter_chains:
+        - filter_chain_match: { server_names: [korepilot.example.com] }
+          transport_socket:
+            name: envoy.transport_sockets.tls
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+              common_tls_context:
+                alpn_protocols: [h2, http/1.1]
+                tls_certificates:
+                  - certificate_chain: { filename: /etc/envoy/tls/tls.crt }
+                    private_key: { filename: /etc/envoy/tls/tls.key }
+          filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: korepilot
+                codec_type: AUTO
+                use_remote_address: true          # edge proxy: sets X-Forwarded-For / X-Forwarded-Proto itself
+                stream_idle_timeout: 3600s        # a quiet watch or an idle console must not be cut after 5 min
+                request_timeout: 0s
+                http2_protocol_options:
+                  allow_connect: true             # WebSockets over HTTP/2 (RFC 8441); browsers fall back to HTTP/1.1 otherwise
+                upgrade_configs:
+                  - upgrade_type: websocket
+                route_config:
+                  virtual_hosts:
+                    - name: korepilot
+                      domains: [korepilot.example.com, "korepilot.example.com:*"]
+                      routes:
+                        - match: { prefix: / }
+                          route:
+                            cluster: korepilot
+                            timeout: 0s           # default 15s would end every watch stream
+                            idle_timeout: 3600s
+                http_filters:
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
+  clusters:
+    - name: korepilot
+      type: STRICT_DNS
+      connect_timeout: 5s
+      # Plain HTTP/1.1 to the pod (KorePilot listens on :8080, the Service on :80).
+      load_assignment:
+        cluster_name: korepilot
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address: { address: korepilot.korepilot.svc.cluster.local, port_value: 80 }

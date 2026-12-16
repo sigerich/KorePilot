@@ -1,5 +1,6 @@
 // VM / VMI types and small helpers shared by the list and the detail page.
 import { KObj } from './k8s';
+import { getLang, t } from './i18n';
 
 export type Topo = { sockets?: number; cores?: number; threads?: number };
 type Res = { requests?: Record<string, string>; limits?: Record<string, string> };
@@ -103,7 +104,7 @@ export function age(ts?: string | null) {
   if (!ts) return undefined;
   let s = Math.max(0, Math.floor((Date.now() - Date.parse(ts)) / 1000));
   const parts: string[] = [];
-  for (const [u, n] of [['d', 86400], ['h', 3600], ['m', 60]] as const) {
+  for (const [u, n] of [[getLang() === 'fr' ? 'j' : 'd', 86400], ['h', 3600], ['m', 60]] as const) {
     if (s >= n) parts.push(`${Math.floor(s / n)}${u}`), (s %= n);
     if (parts.length === 2) break;
   }
@@ -115,4 +116,4 @@ export function cores(q?: string) {
   if (!q) return undefined;
   return q.endsWith('m') ? Number(q.slice(0, -1)) / 1000 : q.endsWith('n') ? Number(q.slice(0, -1)) / 1e9 : Number(q);
 }
-export const fmtCores = (c?: number) => (c === undefined ? undefined : `${Number.isInteger(c) ? c : c < 10 ? c.toFixed(2) : c.toFixed(1)} cores`);
+export const fmtCores = (c?: number) => (c === undefined ? undefined : t('{n} cores', { n: Number.isInteger(c) ? c : c < 10 ? c.toFixed(2) : c.toFixed(1) }));

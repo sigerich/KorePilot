@@ -3,15 +3,19 @@
 // fixed MAC + static IP via cloud-init, a sudo user, tuned virtio disks/NICs, optional GPU.
 // The last step shows the generated YAML (editable); Create POSTs each document in order.
 import { useQuery } from '@tanstack/react-query';
-import { ReactNode, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { parse, parseAllDocuments, stringify } from 'yaml';
 import { IconX } from './Icons';
 import { k8s, KObj } from './k8s';
 import type { NAD } from './Network';
 import type { Node } from './Nodes';
 import { bytes, VM } from './vm';
+import { DEFAULT_IMAGE_URL, DEFAULT_S3_SECRET, DV, dvGi, dvSource, DvSourceKind, HttpHint, ImageUrlInput, usersOf } from './Storage';
+import { sourceDefaults, storedName, useImages } from './images';
+import { Field } from './ui';
+import { t, tOpt } from './i18n';
 
-type Source = 's3' | 'http' | 'registry' | 'pvc' | 'blank';
+type Source = DvSourceKind | 'dv'; // dv = an existing DataVolume, cloned or attached as is
 type Form = {
   name: string;
   runStrategy: string;
@@ -26,6 +30,8 @@ type Form = {
   url: string;
   secret: string;
   pvc: string;
+  dv: string;
+  dvMode: 'clone' | 'attach';
   rootGi: number;
   storageClass: string;
   dataDisk: boolean;
@@ -59,9 +65,11 @@ const DEFAULTS: Form = {
   gpu: '',
   gpuCount: 1,
   source: 's3',
-  url: 'http://s3-svc.korepilot-vms.svc:9000/vms/noble-server-cloudimg-amd64.img',
-  secret: 's3-credentials',
+  url: DEFAULT_IMAGE_URL,
+  secret: DEFAULT_S3_SECRET,
   pvc: '',
+  dv: '',
+  dvMode: 'clone',
   rootGi: 64,
   storageClass: '',
   dataDisk: true,
@@ -97,24 +105,24 @@ function cloudInit(vm: VM) {
   return { user, net };
 }
 
-function staticAddrs(vm: VM): string[] {
+export function staticAddrs(vm: VM): string[] {
   const eth = cloudInit(vm).net?.ethernets ?? {};
   return Object.values(eth).flatMap((e: any) => e?.addresses ?? []);
 }
 
-function nextName(vms: VM[], base = 'ubuntu') {
+export function nextName(vms: VM[], base = 'ubuntu') {
   const taken = new Set(vms.map((v) => v.metadata.name));
   for (let i = 0; ; i++) if (!taken.has(`${base}${i}`)) return `${base}${i}`;
 }
 
-function nextMac(vms: VM[]) {
+export function nextMac(vms: VM[]) {
   const macs = vms.flatMap((v) => (v.spec?.template?.spec?.domain?.devices?.interfaces ?? []).map((i: any) => i.macAddress).filter(Boolean)) as string[];
   if (!macs.length) return '02:00:00:00:01:01';
   const n = Math.max(...macs.map((m) => parseInt(m.replace(/:/g, ''), 16))) + 1;
   return n.toString(16).padStart(12, '0').match(/../g)!.join(':');
 }
 
-function nextIp(vms: VM[], fallback = '10.20.0.11/24') {
+export function nextIp(vms: VM[], fallback = '10.20.0.11/24') {
   const addrs = vms.flatMap(staticAddrs).filter((a) => /^\d+\.\d+\.\d+\.\d+\/\d+$/.test(a));
   if (!addrs.length) return fallback;
   const [first] = addrs;
@@ -142,7 +150,9 @@ export function fromVm(vm: VM, vms: VM[]): Form {
   const ethCfg = eth[1] ?? {};
   const gw = (ethCfg.routes ?? []).find((r: any) => r.to === 'default' || r.to === '0.0.0.0/0')?.via ?? ethCfg.gateway4;
   const gpu = d.devices?.gpus?.[0]?.deviceName ?? '';
-  const sourceKind: Source = src.s3 ? 's3' : src.http ? 'http' : src.registry ? 'registry' : src.pvc ? 'pvc' : 'blank';
+  // A VM that runs on a standalone DataVolume: offer to clone that one (attaching it twice can't work).
+  const attachedDv: string | undefined = vm.spec?.dataVolumeTemplates?.length ? undefined : vols.find((v) => v.name === 'root')?.dataVolume?.name;
+  const sourceKind: Source = attachedDv ? 'dv' : src.s3 ? 's3' : src.http ? 'http' : src.registry ? 'registry' : src.pvc ? 'pvc' : 'blank';
   return {
     ...DEFAULTS,
     name: nextName(vms, vm.metadata.name.replace(/\d+$/, '')),
@@ -158,6 +168,8 @@ export function fromVm(vm: VM, vms: VM[]): Form {
     url: src.s3?.url ?? src.http?.url ?? src.registry?.url ?? DEFAULTS.url,
     secret: src.s3?.secretRef ?? src.http?.secretRef ?? DEFAULTS.secret,
     pvc: src.pvc?.name ?? '',
+    dv: attachedDv ?? '',
+    dvMode: 'clone',
     rootGi: Math.round((bytes(dvt.storage?.resources?.requests?.storage ?? dvt.pvc?.resources?.requests?.storage) ?? 64 * 2 ** 30) / 2 ** 30),
     storageClass: dvt.storage?.storageClassName ?? '',
     dataDisk: !!dataVol,
@@ -196,12 +208,8 @@ export function manifests(f: Form, ns: string): object[] {
     });
   }
 
-  const source =
-    f.source === 's3' ? { s3: { url: f.url, ...(f.secret ? { secretRef: f.secret } : {}) } }
-    : f.source === 'http' ? { http: { url: f.url, ...(f.secret ? { secretRef: f.secret } : {}) } }
-    : f.source === 'registry' ? { registry: { url: f.url.startsWith('docker://') ? f.url : `docker://${f.url}` } }
-    : f.source === 'pvc' ? { pvc: { namespace: ns, name: f.pvc } }
-    : { blank: {} };
+  const attach = f.source === 'dv' && f.dvMode === 'attach';
+  const source = f.source === 'dv' ? dvSource('pvc', { ...f, pvc: f.dv }, ns) : dvSource(f.source, f, ns);
 
   const user: any = { name: f.user, sudo: 'ALL=(ALL) NOPASSWD:ALL', shell: '/bin/bash', groups: ['sudo'] };
   if (f.auth === 'hash' && f.hash) Object.assign(user, { lock_passwd: false, passwd: f.hash });
@@ -238,15 +246,18 @@ export function manifests(f: Form, ns: string): object[] {
     metadata: { name: f.name, namespace: ns },
     spec: {
       runStrategy: f.runStrategy,
-      dataVolumeTemplates: [
-        {
-          metadata: { name: `${f.name}-root` },
-          spec: {
-            source,
-            storage: { volumeMode: 'Block', accessModes: ['ReadWriteOnce'], ...sc, resources: { requests: { storage: `${f.rootGi}Gi` } } },
+      // Attached DataVolume: the VM uses it directly, so no template (and it isn't deleted with the VM).
+      ...(attach ? {} : {
+        dataVolumeTemplates: [
+          {
+            metadata: { name: `${f.name}-root` },
+            spec: {
+              source,
+              storage: { volumeMode: 'Block', accessModes: ['ReadWriteOnce'], ...sc, resources: { requests: { storage: `${f.rootGi}Gi` } } },
+            },
           },
-        },
-      ],
+        ],
+      }),
       template: {
         spec: {
           evictionStrategy: f.eviction,
@@ -273,7 +284,7 @@ export function manifests(f: Form, ns: string): object[] {
           },
           networks: [bridged ? { name: f.network, multus: { networkName: f.network } } : { name: 'default', pod: {} }],
           volumes: [
-            { name: 'root', dataVolume: { name: `${f.name}-root` } },
+            { name: 'root', dataVolume: { name: attach ? f.dv : `${f.name}-root` } },
             ...(f.dataDisk ? [{ name: 'data', persistentVolumeClaim: { claimName: `${f.name}-data` } }] : []),
             { name: 'cloudinit', cloudInitNoCloud: { userData, ...(networkData ? { networkData } : {}) } },
           ],
@@ -293,25 +304,16 @@ const PLURAL: Record<string, string> = {
 };
 function createPath(o: any, ns: string) {
   const plural = PLURAL[o?.kind];
-  if (!plural) throw new Error(`Can't create kind ${o?.kind ?? '?'} from the wizard`);
+  if (!plural) throw new Error(t("Can't create kind {kind} from the wizard", { kind: o?.kind ?? '?' }));
   const [g, v] = (o.apiVersion as string).includes('/') ? o.apiVersion.split('/') : ['', o.apiVersion];
   return `${g ? `/apis/${g}/${v}` : `/api/${v}`}/namespaces/${o.metadata?.namespace ?? ns}/${plural}`;
 }
 
 /* ---------- UI ---------- */
 
-function Field({ label, hint, children, wide }: { label: string; hint?: ReactNode; children: ReactNode; wide?: boolean }) {
-  return (
-    <label className={`field ${wide ? 'wide' : ''}`}>
-      <span>{label}</span>
-      {children}
-      {hint && <small>{hint}</small>}
-    </label>
-  );
-}
-
-export function Wizard({ ctx, ns, vms, nodes, onClose, onCreated }: {
+export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
   ctx: string;
+  initialDv?: string; // #/new/<dv>: start with that DataVolume as root disk
   ns: string;
   vms: VM[];
   nodes: Node[];
@@ -320,7 +322,10 @@ export function Wizard({ ctx, ns, vms, nodes, onClose, onCreated }: {
 }) {
   const [step, setStep] = useState(0);
   const [copyFrom, setCopyFrom] = useState('');
-  const [f, setF] = useState<Form>(() => ({ ...DEFAULTS, name: nextName(vms), mac: nextMac(vms), ip: nextIp(vms) }));
+  const [f, setF] = useState<Form>(() => ({
+    ...DEFAULTS, name: nextName(vms), mac: nextMac(vms), ip: nextIp(vms),
+    ...(initialDv ? { source: 'dv' as const, dv: initialDv } : {}),
+  }));
   const [yaml, setYaml] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
@@ -343,6 +348,28 @@ export function Wizard({ ctx, ns, vms, nodes, onClose, onCreated }: {
     queryFn: () => k8s<{ items: KObj[] }>(ctx, `/api/v1/namespaces/${ns}/secrets`),
     retry: false,
   });
+  const dvsQ = useQuery({
+    queryKey: ['dvs', ctx, ns],
+    queryFn: () => k8s<{ items: DV[] }>(ctx, `/apis/cdi.kubevirt.io/v1beta1/namespaces/${ns}/datavolumes`),
+    retry: false,
+  });
+  const dvs = dvsQ.data?.items ?? [];
+  const selDv = dvs.find((d) => d.metadata.name === f.dv);
+  const selDvUsers = selDv ? usersOf(selDv, vms) : [];
+  // A clone can't be smaller than its source: grow the root size to fit the chosen DataVolume.
+  const pickDv = (name: string) => {
+    const gi = dvGi(dvs.find((d) => d.metadata.name === name));
+    setF((o) => ({ ...o, dv: name, rootGi: Math.max(o.rootGi, gi) }));
+    setYaml(undefined);
+  };
+  useEffect(() => {
+    if (initialDv && dvsQ.data) pickDv(initialDv);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialDv, !!dvsQ.data]);
+  // KorePilot's image store: the http source starts on it.
+  const store = useImages();
+  const fromStore = f.source === 'http' ? storedName(store.data, f.url) : undefined;
+  const setSource = (source: Source) => (setF((o) => ({ ...o, source, ...sourceDefaults(source, store.data) })), setYaml(undefined));
   const pvcs = useQuery({
     queryKey: ['pvcs', ctx, ns],
     queryFn: () => k8s<{ items: KObj[] }>(ctx, `/api/v1/namespaces/${ns}/persistentvolumeclaims`),
@@ -364,26 +391,29 @@ export function Wizard({ ctx, ns, vms, nodes, onClose, onCreated }: {
   // Problems that block the step (shown under the step, Next disabled).
   const problems: Record<number, string[]> = {
     0: [
-      !NAME_RE.test(f.name) && 'Name: lowercase letters, digits and dashes, starting and ending with a letter or digit',
-      vms.some((v) => v.metadata.name === f.name) && `A VM named ${f.name} already exists`,
+      !NAME_RE.test(f.name) && t('Name: lowercase letters, digits and dashes, starting and ending with a letter or digit'),
+      vms.some((v) => v.metadata.name === f.name) && t('A VM named {name} already exists', { name: f.name }),
     ].filter(Boolean) as string[],
-    1: [f.cores < 1 && 'At least 1 core', f.memGi < 1 && 'At least 1 GiB of memory'].filter(Boolean) as string[],
+    1: [f.cores < 1 && t('At least 1 core'), f.memGi < 1 && t('At least 1 GiB of memory')].filter(Boolean) as string[],
     2: [
-      ['s3', 'http', 'registry'].includes(f.source) && !f.url.trim() && 'Image URL is required',
-      f.source === 'pvc' && !f.pvc && 'Pick the PVC to clone',
-      f.rootGi < 1 && 'Root disk size must be at least 1 GiB',
-      f.dataDisk && f.dataGi < 1 && 'Data disk size must be at least 1 GiB',
+      ['s3', 'http', 'registry'].includes(f.source) && !f.url.trim() && t('Image URL is required'),
+      f.source === 'pvc' && !f.pvc && t('Pick the PVC to clone'),
+      f.source === 'dv' && !f.dv && t('Pick a DataVolume'),
+      f.source === 'dv' && f.dvMode === 'attach' && selDvUsers.length > 0 && t('{name} is already the disk of {vm}: clone it instead', { name: f.dv, vm: selDvUsers.map((v) => v.metadata.name).join(', ') }),
+      f.source === 'dv' && f.dvMode === 'clone' && selDv && f.rootGi < dvGi(selDv) && t('Root disk must be at least as big as the DataVolume ({n} GiB)', { n: dvGi(selDv) }),
+      !(f.source === 'dv' && f.dvMode === 'attach') && f.rootGi < 1 && t('Root disk size must be at least 1 GiB'),
+      f.dataDisk && f.dataGi < 1 && t('Data disk size must be at least 1 GiB'),
     ].filter(Boolean) as string[],
     3: [
-      !!f.network && f.mac && !/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(f.mac) && 'MAC address looks wrong (aa:bb:cc:dd:ee:ff)',
-      !!f.network && f.ipMode === 'static' && !/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(f.ip) && 'IP must be in CIDR form, e.g. 10.20.0.13/24',
-      !!f.network && f.mac && vms.some((v) => (v.spec?.template?.spec?.domain?.devices?.interfaces ?? []).some((i: any) => i.macAddress?.toLowerCase() === f.mac.toLowerCase())) && `MAC ${f.mac} is already used by another VM`,
-      !!f.network && f.ipMode === 'static' && vms.some((v) => staticAddrs(v).some((a) => a.split('/')[0] === f.ip.split('/')[0])) && `IP ${f.ip.split('/')[0]} is already used by another VM`,
+      !!f.network && f.mac && !/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(f.mac) && t('MAC address looks wrong (aa:bb:cc:dd:ee:ff)'),
+      !!f.network && f.ipMode === 'static' && !/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(f.ip) && t('IP must be in CIDR form, e.g. 10.20.0.13/24'),
+      !!f.network && f.mac && vms.some((v) => (v.spec?.template?.spec?.domain?.devices?.interfaces ?? []).some((i: any) => i.macAddress?.toLowerCase() === f.mac.toLowerCase())) && t('MAC {mac} is already used by another VM', { mac: f.mac }),
+      !!f.network && f.ipMode === 'static' && vms.some((v) => staticAddrs(v).some((a) => a.split('/')[0] === f.ip.split('/')[0])) && t('IP {ip} is already used by another VM', { ip: f.ip.split('/')[0] }),
     ].filter(Boolean) as string[],
     4: [
-      !f.user.trim() && 'User name is required',
-      f.auth === 'hash' && f.hash && !f.hash.startsWith('$') && 'Hashed password should look like $6$salt$… (mkpasswd -m sha-512)',
-      f.auth === 'none' && !f.sshKey.trim() && 'Without a password, add an SSH key or you won\'t be able to log in',
+      !f.user.trim() && t('User name is required'),
+      f.auth === 'hash' && f.hash && !f.hash.startsWith('$') && t('Hashed password should look like $6$salt$… (mkpasswd -m sha-512)'),
+      f.auth === 'none' && !f.sshKey.trim() && t("Without a password, add an SSH key or you won't be able to log in"),
     ].filter(Boolean) as string[],
     5: [],
   };
@@ -418,7 +448,7 @@ export function Wizard({ ctx, ns, vms, nodes, onClose, onCreated }: {
       onCreated(vmName);
     } catch (e: any) {
       setDone(ok);
-      setErr(`${e.message}${ok.length ? ` — already created: ${ok.join(', ')} (delete or reuse them before retrying)` : ''}`);
+      setErr(`${e.message}${ok.length ? ` — ${t('already created: {list} (delete or reuse them before retrying)', { list: ok.join(', ') })}` : ''}`);
     } finally {
       setBusy(false);
     }
@@ -430,10 +460,10 @@ export function Wizard({ ctx, ns, vms, nodes, onClose, onCreated }: {
 
   return (
     <div className="modal-backdrop">
-      <div className="wizard" role="dialog" aria-label="New virtual machine">
+      <div className="wizard" role="dialog" aria-label={t('New virtual machine')}>
         <div className="dialog-head">
-          <h2>New virtual machine</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Close"><IconX /></button>
+          <h2>{t('New virtual machine')}</h2>
+          <button className="icon-btn" onClick={onClose} aria-label={t('Close')}><IconX /></button>
         </div>
 
         <div className="wizard-main">
@@ -441,7 +471,7 @@ export function Wizard({ ctx, ns, vms, nodes, onClose, onCreated }: {
             {STEPS.map((s, i) => (
               <li key={s}>
                 <button className={`${i === step ? 'active' : ''} ${i < step ? 'done' : ''}`} onClick={() => setStep(i)} disabled={i > step && !STEPS.slice(0, i).every((_, j) => stepOk(j))}>
-                  <span className="step-n">{i + 1}</span>{s}
+                  <span className="step-n">{i + 1}</span>{t(s)}
                 </button>
               </li>
             ))}
@@ -450,32 +480,32 @@ export function Wizard({ ctx, ns, vms, nodes, onClose, onCreated }: {
           <div className="wizard-body">
             {step === 0 && (
               <div className="form-grid">
-                <Field label="Start from" hint="Copy sizes, image, network and user from an existing VM; name, MAC and IP are picked fresh." wide>
+                <Field label={t('Start from')} hint={t('Copy sizes, image, network and user from an existing VM; name, MAC and IP are picked fresh.')} wide>
                   <select value={copyFrom} onChange={(e) => applyCopy(e.target.value)}>
-                    <option value="">KorePilot Ubuntu defaults (like ubuntu0 / ubuntu1)</option>
-                    {vms.map((v) => <option key={v.metadata.name} value={v.metadata.name}>Copy of {v.metadata.name}</option>)}
+                    <option value="">{t('KorePilot Ubuntu defaults (like ubuntu0 / ubuntu1)')}</option>
+                    {vms.map((v) => <option key={v.metadata.name} value={v.metadata.name}>{t('Copy of {name}', { name: v.metadata.name })}</option>)}
                   </select>
                 </Field>
-                <Field label="Name" hint={`Also names its disks: ${f.name || '…'}-root, ${f.name || '…'}-data`}>
+                <Field label={t('Name')} hint={t('Also names its disks: {a}-root, {a}-data', { a: f.name || '…' })}>
                   <input value={f.name} onChange={txt('name')} autoFocus />
                 </Field>
-                <Field label="Namespace"><input value={ns} disabled /></Field>
-                <Field label="Run strategy" hint={{
+                <Field label={t('Namespace')}><input value={ns} disabled /></Field>
+                <Field label={t('Run strategy')} hint={tOpt({
                   Always: 'Started now and kept running (restarted if it stops or crashes)',
                   Halted: 'Created stopped; start it later',
                   RerunOnFailure: 'Started now; restarted only if it fails',
                   Manual: 'Started and stopped only by hand',
-                }[f.runStrategy]}>
+                }[f.runStrategy])}>
                   <select value={f.runStrategy} onChange={txt('runStrategy')}>
                     <option>Always</option><option>Halted</option><option>RerunOnFailure</option><option>Manual</option>
                   </select>
                 </Field>
-                <Field label="Eviction strategy" hint="None: local disks, no live migration; don't block node drains">
+                <Field label={t('Eviction strategy')} hint={t("None: local disks, no live migration; don't block node drains")}>
                   <select value={f.eviction} onChange={txt('eviction')}>
                     <option>None</option><option>LiveMigrate</option><option>LiveMigrateIfPossible</option><option>External</option>
                   </select>
                 </Field>
-                <Field label="Shutdown grace (s)" hint="Time for a clean ACPI shutdown before the VM is killed">
+                <Field label={t('Shutdown grace (s)')} hint={t('Time for a clean ACPI shutdown before the VM is killed')}>
                   <input type="number" min={0} value={f.grace} onChange={num('grace')} />
                 </Field>
               </div>
@@ -483,40 +513,40 @@ export function Wizard({ ctx, ns, vms, nodes, onClose, onCreated }: {
 
             {step === 1 && (
               <div className="form-grid">
-                <Field label="vCPU cores" hint={maxCores ? `Largest node: ${maxCores} cores` : undefined}>
+                <Field label={t('vCPU cores')} hint={maxCores ? t('Largest node: {n} cores', { n: maxCores }) : undefined}>
                   <input type="number" min={1} value={f.cores} onChange={num('cores')} />
                 </Field>
-                <Field label="Memory (GiB)" hint={maxMemGi ? `Largest node: ${maxMemGi} GiB` : undefined}>
+                <Field label={t('Memory (GiB)')} hint={maxMemGi ? t('Largest node: {n} GiB', { n: maxMemGi }) : undefined}>
                   <input type="number" min={1} value={f.memGi} onChange={num('memGi')} />
                 </Field>
-                <Field label="CPU model" hint="host-passthrough: fastest, but the VM can only move to identical hosts">
+                <Field label={t('CPU model')} hint={t('host-passthrough: fastest, but the VM can only move to identical hosts')}>
                   <select value={f.cpuModel} onChange={txt('cpuModel')}>
                     <option value="host-passthrough">host-passthrough</option>
                     <option value="host-model">host-model</option>
-                    <option value="">cluster default</option>
+                    <option value="">{t('cluster default')}</option>
                   </select>
                 </Field>
-                <Field label="Firmware">
+                <Field label={t('Firmware')}>
                   <select value={f.efi ? (f.secureBoot ? 'sb' : 'efi') : 'bios'} onChange={(e) => (set('efi', e.target.value !== 'bios'), set('secureBoot', e.target.value === 'sb'))}>
                     <option value="efi">UEFI</option><option value="sb">UEFI + Secure Boot</option><option value="bios">BIOS</option>
                   </select>
                 </Field>
-                <Field label="GPU" hint={devices.length ? 'Passed through to the VM (claims whole cards)' : 'No GPUs or devices advertised by the nodes'}>
+                <Field label="GPU" hint={devices.length ? t('Passed through to the VM (claims whole cards)') : t('No GPUs or devices advertised by the nodes')}>
                   <select value={f.gpu} onChange={txt('gpu')} disabled={!devices.length}>
-                    <option value="">None</option>
-                    {devices.map(([k, n]) => <option key={k} value={k}>{k} ({n} on the cluster)</option>)}
+                    <option value="">{t('None')}</option>
+                    {devices.map(([k, n]) => <option key={k} value={k}>{t('{k} ({n} on the cluster)', { k, n })}</option>)}
                   </select>
                 </Field>
                 {f.gpu && (
-                  <Field label="GPU count">
+                  <Field label={t('GPU count')}>
                     <input type="number" min={1} max={devices.find(([k]) => k === f.gpu)?.[1]} value={f.gpuCount} onChange={num('gpuCount')} />
                   </Field>
                 )}
                 <label className="check wide">
                   <input type="checkbox" checked={f.perf} onChange={chk('perf')} />
                   <span>
-                    Performance tuning
-                    <small>I/O threads, one virtio queue per vCPU for disks and NIC, no host page cache (cache=none, io=native), own I/O thread for the data disk</small>
+                    {t('Performance tuning')}
+                    <small>{t('I/O threads, one virtio queue per vCPU for disks and NIC, no host page cache (cache=none, io=native), own I/O thread for the data disk')}</small>
                   </span>
                 </label>
               </div>
@@ -524,52 +554,100 @@ export function Wizard({ ctx, ns, vms, nodes, onClose, onCreated }: {
 
             {step === 2 && (
               <div className="form-grid">
-                <Field label="Root disk source" hint="Imported by CDI into a new block volume owned by the VM (deleted with it)">
-                  <select value={f.source} onChange={txt('source')}>
-                    <option value="s3">S3 object (cloud image)</option>
-                    <option value="http">HTTP(S) URL</option>
-                    <option value="registry">Container registry (containerDisk image)</option>
-                    <option value="pvc">Clone an existing PVC</option>
-                    <option value="blank">Blank disk</option>
+                <Field
+                  label={t('Root disk source')}
+                  hint={f.source === 'dv' && f.dvMode === 'attach'
+                    ? t('The VM uses this disk itself: not copied, and kept if the VM is deleted')
+                    : t('Imported by CDI into a new block volume owned by the VM (deleted with it)')}
+                >
+                  <select value={f.source} onChange={(e) => setSource(e.target.value as Source)}>
+                    <option value="s3">{t('S3 object (cloud image)')}</option>
+                    <option value="http">{t('HTTP(S) URL (KorePilot images)')}</option>
+                    <option value="dv">{t('Existing DataVolume')}</option>
+                    {/* Other CDI sources are off for now; still shown when cloning a VM built from one. */}
+                    {f.source === 'registry' && <option value="registry">{t('Container registry (containerDisk image)')}</option>}
+                    {f.source === 'pvc' && <option value="pvc">{t('Clone an existing PVC')}</option>}
+                    {f.source === 'blank' && <option value="blank">{t('Blank disk')}</option>}
                   </select>
                 </Field>
-                <Field label="Root disk size (GiB)" hint="cloud-init grows / to this at first boot">
-                  <input type="number" min={1} value={f.rootGi} onChange={num('rootGi')} />
-                </Field>
-                {['s3', 'http', 'registry'].includes(f.source) && (
-                  <Field label={f.source === 'registry' ? 'Image' : 'Image URL'} wide hint={f.source === 's3' ? 'Path-style: <endpoint>/<bucket>/<key>' : undefined}>
-                    <input value={f.url} onChange={txt('url')} className="mono" />
+                {!(f.source === 'dv' && f.dvMode === 'attach') && (
+                  <Field label={t('Root disk size (GiB)')} hint={t('cloud-init grows / to this at first boot')}>
+                    <input type="number" min={1} value={f.rootGi} onChange={num('rootGi')} />
                   </Field>
                 )}
-                {(f.source === 's3' || f.source === 'http') && (
-                  <Field label="Credentials secret" hint={f.source === 's3' ? 'Secret with accessKeyId / secretKey' : 'Optional: accessKeyId / secretKey for basic auth'}>
+                {f.source === 'dv' && (
+                  <>
+                    <Field
+                      label={t('DataVolume')}
+                      hint={selDv && selDv.status?.phase !== 'Succeeded' ? t('Not imported yet ({phase}): the VM waits for it', { phase: selDv.status?.phase ?? '?' }) : undefined}
+                    >
+                      <select value={f.dv} onChange={(e) => pickDv(e.target.value)}>
+                        <option value="">{dvsQ.error ? t('DataVolumes not available') : t('Choose…')}</option>
+                        {dvs.map((d) => {
+                          const users = usersOf(d, vms).map((v) => v.metadata.name);
+                          return (
+                            <option key={d.metadata.name} value={d.metadata.name}>
+                              {d.metadata.name} · {dvGi(d)} GiB · {d.status?.phase ?? '?'}{users.length ? ` · ${t('used by {vm}', { vm: users.join(', ') })}` : ''}
+                            </option>
+                          );
+                        })}
+                        {f.dv && !selDv && <option value={f.dv}>{f.dv}</option>}
+                      </select>
+                    </Field>
+                    <Field
+                      label={t('Use it how')}
+                      hint={f.dvMode === 'clone'
+                        ? t('The VM gets its own copy; the DataVolume stays a reusable image')
+                        : t('One VM only; changes go straight to this DataVolume')}
+                    >
+                      <select value={f.dvMode} onChange={txt('dvMode')}>
+                        <option value="clone">{t('Clone it (recommended)')}</option>
+                        <option value="attach">{t('Use it directly')}</option>
+                      </select>
+                    </Field>
+                  </>
+                )}
+                {['s3', 'http', 'registry'].includes(f.source) && (
+                  <Field
+                    label={f.source === 'registry' ? t('Image') : t('Image URL')}
+                    wide
+                    hint={f.source === 's3' ? t('Path-style: <endpoint>/<bucket>/<key>') : f.source === 'http' ? <HttpHint store={store.data} fromStore={fromStore} /> : undefined}
+                  >
+                    <ImageUrlInput id="wz-urls" source={f.source} url={f.url} setUrl={(u) => set('url', u)} store={store.data} suggestions={[DEFAULT_IMAGE_URL]} />
+                  </Field>
+                )}
+                {(f.source === 's3' || (f.source === 'http' && !fromStore)) && (
+                  <Field label={t('Credentials secret')} hint={f.source === 's3' ? t('Secret with accessKeyId / secretKey') : t('Optional: accessKeyId / secretKey for basic auth')}>
                     <input value={f.secret} onChange={txt('secret')} list="wz-secrets" />
                     <datalist id="wz-secrets">{secrets.data?.items.map((s) => <option key={s.metadata.name} value={s.metadata.name} />)}</datalist>
                   </Field>
                 )}
                 {f.source === 'pvc' && (
-                  <Field label="PVC to clone">
+                  <Field label={t('PVC to clone')}>
                     <select value={f.pvc} onChange={txt('pvc')}>
-                      <option value="">Choose…</option>
+                      <option value="">{t('Choose…')}</option>
                       {pvcs.data?.items.map((p) => <option key={p.metadata.name}>{p.metadata.name}</option>)}
                     </select>
                   </Field>
                 )}
-                <Field label="Storage class" hint={defaultSc ? `Empty = cluster default (${defaultSc})` : 'Empty = cluster default'}>
+                <Field label={t('Storage class')} hint={defaultSc ? t('Empty = cluster default ({sc})', { sc: defaultSc }) : t('Empty = cluster default')}>
                   <select value={f.storageClass} onChange={txt('storageClass')}>
-                    <option value="">Cluster default{defaultSc ? ` (${defaultSc})` : ''}</option>
+                    <option value="">{t('Cluster default')}{defaultSc ? ` (${defaultSc})` : ''}</option>
                     {scs.data?.items.map((s) => <option key={s.metadata.name}>{s.metadata.name}</option>)}
                   </select>
                 </Field>
                 <label className="check wide">
                   <input type="checkbox" checked={f.dataDisk} onChange={chk('dataDisk')} />
                   <span>
-                    Data disk
-                    <small>Raw block PVC <code>{f.name || '…'}-data</code>, seen in the guest as <code>/dev/disk/by-id/virtio-data</code>. Kept if the VM is deleted.</small>
+                    {t('Data disk')}
+                    <small>
+                      {t('Raw block PVC')} <code>{f.name || '…'}-data</code>{t(', seen in the guest as')} <code>/dev/disk/by-id/virtio-data</code>.{' '}
+                      {t('Kept if the VM is deleted.')}
+                    </small>
                   </span>
                 </label>
                 {f.dataDisk && (
-                  <Field label="Data disk size (GiB)">
+                  <Field label={t('Data disk size (GiB)')}>
                     <input type="number" min={1} value={f.dataGi} onChange={num('dataGi')} />
                   </Field>
                 )}
@@ -578,30 +656,30 @@ export function Wizard({ ctx, ns, vms, nodes, onClose, onCreated }: {
 
             {step === 3 && (
               <div className="form-grid">
-                <Field label="Network" hint={f.network ? 'Bridged onto the node network: the VM gets its own MAC and IP on it' : 'NAT behind the pod IP; reachable from the cluster only through services'}>
+                <Field label={t('Network')} hint={f.network ? t('Bridged onto the node network: the VM gets its own MAC and IP on it') : t('NAT behind the pod IP; reachable from the cluster only through services')}>
                   <select value={f.network} onChange={txt('network')}>
-                    {nads.map((n) => <option key={n.metadata.name} value={n.metadata.name}>{n.metadata.name} (bridge)</option>)}
+                    {nads.map((n) => <option key={n.metadata.name} value={n.metadata.name}>{n.metadata.name} ({t('bridge')})</option>)}
                     {!nads.some((n) => n.metadata.name === f.network) && f.network && <option value={f.network}>{f.network}</option>}
-                    <option value="">Pod network (masquerade)</option>
+                    <option value="">{t('Pod network (masquerade)')}</option>
                   </select>
                 </Field>
                 {f.network && (
                   <>
-                    <Field label="MAC address" hint="Fixed, so the guest's network config can match it">
+                    <Field label={t('MAC address')} hint={t("Fixed, so the guest's network config can match it")}>
                       <input value={f.mac} onChange={txt('mac')} className="mono" />
                     </Field>
-                    <Field label="Addressing">
+                    <Field label={t('Addressing')}>
                       <select value={f.ipMode} onChange={txt('ipMode')}>
-                        <option value="static">Static (cloud-init)</option>
-                        <option value="dhcp">DHCP / guest default</option>
+                        <option value="static">{t('Static (cloud-init)')}</option>
+                        <option value="dhcp">{t('DHCP / guest default')}</option>
                       </select>
                     </Field>
                     {f.ipMode === 'static' && (
                       <>
-                        <Field label="IP address / prefix"><input value={f.ip} onChange={txt('ip')} className="mono" /></Field>
-                        <Field label="Gateway"><input value={f.gateway} onChange={txt('gateway')} className="mono" /></Field>
-                        <Field label="DNS servers" hint="Comma separated"><input value={f.dns} onChange={txt('dns')} className="mono" /></Field>
-                        <Field label="Guest NIC name"><input value={f.nic} onChange={txt('nic')} className="mono" /></Field>
+                        <Field label={t('IP address / prefix')}><input value={f.ip} onChange={txt('ip')} className="mono" /></Field>
+                        <Field label={t('Gateway')}><input value={f.gateway} onChange={txt('gateway')} className="mono" /></Field>
+                        <Field label={t('DNS servers')} hint={t('Comma separated')}><input value={f.dns} onChange={txt('dns')} className="mono" /></Field>
+                        <Field label={t('Guest NIC name')}><input value={f.nic} onChange={txt('nic')} className="mono" /></Field>
                       </>
                     )}
                   </>
@@ -611,32 +689,32 @@ export function Wizard({ ctx, ns, vms, nodes, onClose, onCreated }: {
 
             {step === 4 && (
               <div className="form-grid">
-                <Field label="User" hint="Created by cloud-init with passwordless sudo">
+                <Field label={t('User')} hint={t('Created by cloud-init with passwordless sudo')}>
                   <input value={f.user} onChange={txt('user')} />
                 </Field>
-                <Field label="Password">
+                <Field label={t('Password')}>
                   <select value={f.auth} onChange={txt('auth')}>
-                    <option value="hash">Hashed password</option>
-                    <option value="plain">Plain password</option>
-                    <option value="none">No password (SSH key only)</option>
+                    <option value="hash">{t('Hashed password')}</option>
+                    <option value="plain">{t('Plain password')}</option>
+                    <option value="none">{t('No password (SSH key only)')}</option>
                   </select>
                 </Field>
                 {f.auth === 'hash' && (
-                  <Field label="Password hash" wide hint={<>Generate with <code>mkpasswd -m sha-512</code>. {copyFrom ? `Copied from ${copyFrom}.` : 'Tip: “Copy of ubuntu0” on the first step reuses its password.'}</>}>
+                  <Field label={t('Password hash')} wide hint={<>{t('Generate with')} <code>mkpasswd -m sha-512</code>. {copyFrom ? t('Copied from {name}.', { name: copyFrom }) : t('Tip: “Copy of ubuntu0” on the first step reuses its password.')}</>}>
                     <input value={f.hash} onChange={txt('hash')} className="mono" placeholder="$6$salt$…" />
                   </Field>
                 )}
                 {f.auth === 'plain' && (
-                  <Field label="Plain password" wide hint="Stored as-is in the VM spec (anyone who can read the VM sees it). Prefer a hash.">
+                  <Field label={t('Plain password')} wide hint={t('Stored as-is in the VM spec (anyone who can read the VM sees it). Prefer a hash.')}>
                     <input type="password" value={f.plain} onChange={txt('plain')} />
                   </Field>
                 )}
-                <Field label="SSH authorized keys" wide hint="One per line (optional)">
+                <Field label={t('SSH authorized keys')} wide hint={t('One per line (optional)')}>
                   <textarea rows={3} value={f.sshKey} onChange={txt('sshKey')} className="mono" placeholder="ssh-ed25519 AAAA… you@host" />
                 </Field>
                 <label className="check wide">
                   <input type="checkbox" checked={f.sshPwauth} onChange={chk('sshPwauth')} />
-                  <span>Allow SSH password login <small>Cloud images disable it by default</small></span>
+                  <span>{t('Allow SSH password login')} <small>{t('Cloud images disable it by default')}</small></span>
                 </label>
               </div>
             )}
@@ -644,15 +722,15 @@ export function Wizard({ ctx, ns, vms, nodes, onClose, onCreated }: {
             {step === 5 && (
               <div className="review">
                 <div className="review-sum">
-                  <b>{f.name}</b> · {f.cores} vCPU · {f.memGi} GiB{f.gpu && ` · ${f.gpuCount}× ${f.gpu.split('/')[1]}`} · root {f.rootGi} GiB{f.dataDisk && ` + data ${f.dataGi} GiB`}
-                  {' · '}{f.network ? `${f.network}${f.ipMode === 'static' ? ` ${f.ip}` : ''}` : 'pod network'} · {f.runStrategy === 'Always' ? 'starts right away' : f.runStrategy}
+                  <b>{f.name}</b> · {f.cores} vCPU · {f.memGi} GiB{f.gpu && ` · ${f.gpuCount}× ${f.gpu.split('/')[1]}`} · {t('root')} {f.source === 'dv' && f.dvMode === 'attach' ? f.dv : `${f.rootGi} GiB`}{f.dataDisk && ` + ${t('data')} ${f.dataGi} GiB`}
+                  {' · '}{f.network ? `${f.network}${f.ipMode === 'static' ? ` ${f.ip}` : ''}` : t('pod network')} · {f.runStrategy === 'Always' ? t('starts right away') : f.runStrategy}
                 </div>
                 <div className="review-head">
-                  <span className="muted sub">This is what will be created. You can edit it; changes in the form reset it.</span>
-                  {yaml !== undefined && <button className="linkish" onClick={() => setYaml(undefined)}>Reset to form</button>}
+                  <span className="muted sub">{t('This is what will be created. You can edit it; changes in the form reset it.')}</span>
+                  {yaml !== undefined && <button className="linkish" onClick={() => setYaml(undefined)}>{t('Reset to form')}</button>}
                 </div>
                 <textarea className="yaml-edit mono" spellCheck={false} value={text} onChange={(e) => setYaml(e.target.value)} />
-                {done.length > 0 && !err && <p className="ok">Created {done.join(', ')}.</p>}
+                {done.length > 0 && !err && <p className="ok">{t('Created {list}.', { list: done.join(', ') })}</p>}
               </div>
             )}
 
@@ -664,14 +742,14 @@ export function Wizard({ ctx, ns, vms, nodes, onClose, onCreated }: {
         </div>
 
         <div className="dialog-foot">
-          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn" onClick={onClose}>{t('Cancel')}</button>
           <span className="spacer" />
-          {step > 0 && <button className="btn" onClick={() => setStep(step - 1)}>Back</button>}
+          {step > 0 && <button className="btn" onClick={() => setStep(step - 1)}>{t('Back')}</button>}
           {step < STEPS.length - 1 ? (
-            <button className="btn btn-primary" disabled={!stepOk(step)} onClick={() => setStep(step + 1)}>Next</button>
+            <button className="btn btn-primary" disabled={!stepOk(step)} onClick={() => setStep(step + 1)}>{t('Next')}</button>
           ) : (
             <button className="btn btn-primary" disabled={busy || !STEPS.every((_, i) => stepOk(i))} onClick={create}>
-              {busy ? 'Creating…' : 'Create VM'}
+              {busy ? t('Creating…') : t('Create VM')}
             </button>
           )}
         </div>

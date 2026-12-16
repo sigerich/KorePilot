@@ -25,6 +25,10 @@ export const R = {
   dvs: { group: 'cdi.kubevirt.io', version: 'v1beta1', plural: 'datavolumes', namespaced: true },
 } satisfies Record<string, Res>;
 
+/** Token mode: the session expired or was revoked; App goes back to the login screen. */
+export const UNAUTHORIZED = 'korepilot:unauthorized';
+export const unauthorized = () => dispatchEvent(new Event(UNAUTHORIZED));
+
 export const base = (ctx: string) => `/k8s/${encodeURIComponent(ctx)}`;
 
 export function resPath(res: Res, ns?: string, name?: string) {
@@ -48,6 +52,7 @@ export async function k8s<T = any>(ctx: string, path: string, init?: RequestInit
   } catch {
     body = undefined;
   }
+  if (r.status === 401) unauthorized();
   if (!r.ok) throw new Error(body?.message ?? (text.trim() || `${r.status} ${r.statusText}`));
   return body as T;
 }
@@ -78,6 +83,7 @@ export function useWatchList<T extends KObj>(ctx: string | undefined, res: Res, 
         try {
           const url = `${base(ctx)}${resPath(res, ns)}?watch=1&allowWatchBookmarks=true&resourceVersion=${cur}`;
           const r = await fetch(url, { signal: ac.signal });
+          if (r.status === 401) unauthorized();
           if (!r.ok || !r.body) throw new Error(`watch ${r.status}`);
           const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
           let buf = '';

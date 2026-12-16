@@ -1,30 +1,50 @@
-// korepilot backend: a minimal Headlamp-style proxy.
+// korepilot backend: a minimal Headlamp-style proxy. Two modes:
 //
-//   - reads your local kubeconfig (KUBECONFIG / ~/.kube/config / -kubeconfig)
-//   - GET  /api/contexts            -> list of contexts + current one
-//   - ANY  /k8s/{context}/<k8s path> -> reverse proxy to that context's API server
-//     (auth, TLS, exec plugins like kubelogin/oidc-login handled by client-go;
-//     WebSocket upgrades for VNC/serial console and streaming watches pass through)
-//   - everything else               -> embedded SPA (web/dist)
+//	kubeconfig (default on a workstation)
+//	  - reads your local kubeconfig (KUBECONFIG / ~/.kube/config / -kubeconfig)
+//	  - every request carries that kubeconfig's identity (auth, TLS, exec plugins handled by client-go)
+//	  - binds 127.0.0.1 and rejects non-local Host headers: anyone reaching the port gets your permissions
 //
-// Binds 127.0.0.1 by default and rejects non-local Host headers (DNS rebinding guard):
-// anyone who can reach this port gets your kubeconfig's permissions.
+//	token (default inside a cluster, see deploy/helm)
+//	  - one API server (in-cluster, or -api-server), the user pastes a Kubernetes bearer token in the UI
+//	  - POST /api/login checks it with a SelfSubjectReview and keeps it in an HttpOnly cookie;
+//	    every proxied request uses that token, so each user gets exactly their own RBAC
+//	  - the pod itself needs no service-account token or permissions
+//
+// Routes (both modes):
+//
+//	GET  /api/contexts               -> contexts + current one (+ auth state in token mode)
+//	POST /api/login, /api/logout     -> token mode only
+//	ANY  /k8s/{context}/<k8s path>   -> reverse proxy to that context's API server
+//	                                    (WebSocket upgrades for VNC/serial and streaming watches pass through)
+//	/api/images[/{name}]             -> image store (list / upload / delete, see images.go)
+//	GET  /healthz                    -> 200
+//	everything else                  -> embedded SPA (web/dist)
+//
+// With an image store (on by default outside a cluster, -images-dir), uploaded disk images are served for CDI importers at /images/{name}, on
+// -images-listen (its own port, kept off the UI port) or else on the UI port.
 package main
 
 import (
+	"bytes"
 	"embed"
 	"encoding/json"
+	"errors"
 	"flag"
+	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"path"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
@@ -34,58 +54,322 @@ import (
 //go:embed all:web/dist
 var webFS embed.FS
 
+const (
+	tokenCookie   = "korepilot_token"
+	bearer        = "Bearer "
+	inClusterCA   = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+	maxTokenBytes = 16 << 10
+)
+
 type server struct {
+	mode string // "kubeconfig" | "token"
+
+	// kubeconfig mode
 	rules   *clientcmd.ClientConfigLoadingRules
 	raw     clientcmdapi.Config
 	proxies sync.Map // context name -> *httputil.ReverseProxy
+
+	// token mode
+	cluster   string // the single context name shown in the UI
+	apiServer *url.URL
+	transport http.RoundTripper // TLS only, no credentials: the user's token is added per request
+	tokenTTL  time.Duration
+	secureCk  bool // always mark the cookie Secure (TLS terminated by a proxy in front)
+	tokenProx *httputil.ReverseProxy
+
+	images *imageStore // nil: no image store
+}
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
 }
 
 func main() {
-	listen := flag.String("listen", "127.0.0.1:8080", "listen address (keep it on loopback)")
-	kubeconfig := flag.String("kubeconfig", "", "kubeconfig path (default: $KUBECONFIG or ~/.kube/config)")
+	inCluster := os.Getenv("KUBERNETES_SERVICE_HOST") != ""
+	defMode := "kubeconfig"
+	if inCluster && os.Getenv("KUBECONFIG") == "" {
+		defMode = "token"
+	}
+	mode := flag.String("mode", env("KOREPILOT_MODE", defMode), "kubeconfig | token")
+	listen := flag.String("listen", env("KOREPILOT_LISTEN", "127.0.0.1:8080"), "listen address")
+	kubeconfig := flag.String("kubeconfig", "", "kubeconfig mode: kubeconfig path (default: $KUBECONFIG or ~/.kube/config)")
+	apiServer := flag.String("api-server", env("KOREPILOT_API_SERVER", ""), "token mode: API server URL (default: in-cluster)")
+	caFile := flag.String("ca-file", env("KOREPILOT_CA_FILE", ""), "token mode: CA bundle of the API server (default: in-cluster CA)")
+	insecure := flag.Bool("insecure-skip-tls-verify", env("KOREPILOT_INSECURE_SKIP_TLS_VERIFY", "") == "true", "token mode: don't verify the API server certificate")
+	cluster := flag.String("cluster-name", env("KOREPILOT_CLUSTER_NAME", "in-cluster"), "token mode: name shown for the cluster")
+	defTTL, err := time.ParseDuration(env("KOREPILOT_SESSION_TTL", "12h"))
+	if err != nil {
+		log.Fatalf("KOREPILOT_SESSION_TTL: %v", err)
+	}
+	ttl := flag.Duration("session-ttl", defTTL, "token mode: how long the browser keeps the token")
+	secureCookie := flag.Bool("secure-cookie", env("KOREPILOT_SECURE_COOKIE", "") == "true",
+		"token mode: always mark the session cookie Secure (set when a TLS-terminating proxy such as Envoy is in front);\n"+
+			"otherwise it is Secure only when the request came over TLS or with X-Forwarded-Proto: https")
+	imagesDir := flag.String("images-dir", env("KOREPILOT_IMAGES_DIR", defaultImagesDir(inCluster)),
+		"keep uploaded disk images here and serve them to CDI (\"off\": no image store; default outside a cluster: ~/.local/share/korepilot/images)")
+	imagesListen := flag.String("images-listen", env("KOREPILOT_IMAGES_LISTEN", ""), "address serving /images/ to CDI importers (empty: the UI address)")
+	imagesURL := flag.String("images-url", env("KOREPILOT_IMAGES_URL", ""), "how importer pods reach /images/, e.g. http://korepilot.korepilot.svc:8081/images/")
+	imagesMax := flag.String("images-max-size", env("KOREPILOT_IMAGES_MAX_SIZE", ""), "largest upload accepted, e.g. 50Gi (empty: no limit)")
 	flag.Parse()
 
-	rules := clientcmd.NewDefaultClientConfigLoadingRules()
-	if *kubeconfig != "" {
-		rules.ExplicitPath = *kubeconfig
+	s := &server{mode: *mode}
+	switch *mode {
+	case "kubeconfig":
+		rules := clientcmd.NewDefaultClientConfigLoadingRules()
+		if *kubeconfig != "" {
+			rules.ExplicitPath = *kubeconfig
+		}
+		raw, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{}).RawConfig()
+		if err != nil {
+			log.Fatalf("load kubeconfig: %v", err)
+		}
+		s.rules, s.raw = rules, raw
+	case "token":
+		s.cluster, s.tokenTTL, s.secureCk = *cluster, *ttl, *secureCookie
+		if err := s.initToken(*apiServer, *caFile, *insecure, inCluster); err != nil {
+			log.Fatalf("token mode: %v", err)
+		}
+	default:
+		log.Fatalf("unknown -mode %q (kubeconfig | token)", *mode)
 	}
-	raw, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{}).RawConfig()
-	if err != nil {
-		log.Fatalf("load kubeconfig: %v", err)
+
+	if *imagesDir != "" && *imagesDir != "off" {
+		var err error
+		if s.images, err = setupImages(*imagesDir, *imagesURL, *imagesListen, *listen, *imagesMax); err != nil {
+			if *imagesDir != defaultImagesDir(inCluster) {
+				log.Fatalf("image store: %v", err)
+			}
+			log.Printf("image store off: %v", err) // only the default location failed (e.g. read-only home)
+		}
 	}
-	s := &server{rules: rules, raw: raw}
 
 	dist, _ := fs.Sub(webFS, "web/dist")
 	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
 	mux.HandleFunc("/api/contexts", s.contexts)
+	mux.HandleFunc("/api/login", s.login)
+	mux.HandleFunc("/api/logout", s.logout)
 	mux.HandleFunc("/k8s/", s.k8s)
+	mux.HandleFunc("/api/images", s.imagesAPI)
+	mux.HandleFunc("/api/images/", s.imagesAPI)
+	if s.images != nil {
+		if *imagesListen == "" {
+			mux.HandleFunc("/images/", s.images.serve)
+		} else {
+			files := http.NewServeMux()
+			files.HandleFunc("/images/", s.images.serve)
+			files.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
+			go func() {
+				log.Printf("images: serving %s on http://%s/images/ (importers use %s)", s.images.dir, *imagesListen, s.images.baseURL)
+				fsrv := &http.Server{Addr: *imagesListen, Handler: files, ReadHeaderTimeout: 10 * time.Second}
+				log.Fatal(fsrv.ListenAndServe())
+			}()
+		}
+	}
 	mux.Handle("/", spa(http.FS(dist)))
 
-	log.Printf("korepilot on http://%s (%d contexts, current=%q)", *listen, len(raw.Contexts), raw.CurrentContext)
-	log.Fatal(http.ListenAndServe(*listen, localOnly(mux)))
+	var h http.Handler = mux
+	if s.mode == "kubeconfig" {
+		h = localOnly(mux)
+		log.Printf("korepilot (kubeconfig) on http://%s (%d contexts, current=%q)", *listen, len(s.raw.Contexts), s.raw.CurrentContext)
+	} else {
+		h = sameOrigin(mux)
+		log.Printf("korepilot (token) on http://%s -> %s", *listen, s.apiServer)
+	}
+	srv := &http.Server{Addr: *listen, Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	log.Fatal(srv.ListenAndServe())
 }
 
-func (s *server) contexts(w http.ResponseWriter, _ *http.Request) {
+/* ---------------- token mode ---------------- */
+
+func (s *server) initToken(apiServer, caFile string, insecure, inCluster bool) error {
+	if apiServer == "" {
+		if !inCluster {
+			return errors.New("not running in a cluster: set -api-server")
+		}
+		host, port := os.Getenv("KUBERNETES_SERVICE_HOST"), os.Getenv("KUBERNETES_SERVICE_PORT")
+		apiServer = "https://" + net.JoinHostPort(host, port)
+		if caFile == "" {
+			caFile = inClusterCA
+		}
+	}
+	u, err := url.Parse(apiServer)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("bad -api-server %q", apiServer)
+	}
+	// TLS only: no BearerToken / BearerTokenFile, so the pod's own identity (if any) is never used.
+	cfg := &rest.Config{Host: apiServer, TLSClientConfig: rest.TLSClientConfig{CAFile: caFile, Insecure: insecure}}
+	tr, err := rest.TransportFor(cfg)
+	if err != nil {
+		return err
+	}
+	s.apiServer, s.transport = u, tr
+	s.tokenProx = &httputil.ReverseProxy{
+		Transport:     tr,
+		FlushInterval: -1,
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			rewriteTo(pr, u)
+			if c, err := pr.In.Cookie(tokenCookie); err == nil {
+				pr.Out.Header.Set("Authorization", bearer+c.Value)
+			}
+		},
+		ErrorHandler: proxyError(s.cluster),
+	}
+	return nil
+}
+
+type identity struct {
+	Username string   `json:"username"`
+	Groups   []string `json:"groups,omitempty"`
+}
+
+// apiPost sends a JSON object to the API server as the token's owner and decodes the answer into out.
+func (s *server) apiPost(r *http.Request, token, apiPath string, in, out any) (int, error) {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+	req, _ := http.NewRequestWithContext(r.Context(), http.MethodPost,
+		strings.TrimRight(s.apiServer.String(), "/")+apiPath, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", bearer+token)
+	resp, err := s.transport.RoundTrip(req)
+	if err != nil {
+		return http.StatusBadGateway, err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode/100 != 2 {
+		var st struct{ Message string }
+		_ = json.Unmarshal(b, &st)
+		if st.Message == "" {
+			st.Message = resp.Status
+		}
+		return resp.StatusCode, errors.New(st.Message)
+	}
+	if err := json.Unmarshal(b, out); err != nil {
+		return http.StatusBadGateway, err
+	}
+	return http.StatusOK, nil
+}
+
+// whoami asks the API server who the token belongs to (SelfSubjectReview: any authenticated user may).
+func (s *server) whoami(r *http.Request, token string) (*identity, int, error) {
+	var out struct {
+		Status struct {
+			UserInfo identity `json:"userInfo"`
+		} `json:"status"`
+	}
+	review := map[string]string{"apiVersion": "authentication.k8s.io/v1", "kind": "SelfSubjectReview"}
+	if code, err := s.apiPost(r, token, "/apis/authentication.k8s.io/v1/selfsubjectreviews", review, &out); err != nil {
+		return nil, code, err
+	}
+	return &out.Status.UserInfo, http.StatusOK, nil
+}
+
+func (s *server) secure(r *http.Request) bool {
+	return s.secureCk || r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
+func (s *server) setToken(w http.ResponseWriter, r *http.Request, token string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name: tokenCookie, Value: token, Path: "/", MaxAge: maxAge,
+		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.secure(r),
+	})
+}
+
+func (s *server) login(w http.ResponseWriter, r *http.Request) {
+	if s.mode != "token" {
+		http.Error(w, "login is only used in token mode", http.StatusNotFound)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	var in struct{ Token string }
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxTokenBytes)).Decode(&in); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	token := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(in.Token), bearer))
+	if token == "" || strings.ContainsAny(token, " \t\r\n;,\"") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "that doesn't look like a token"})
+		return
+	}
+	id, code, err := s.whoami(r, token)
+	if err != nil {
+		if code == http.StatusUnauthorized || code == http.StatusForbidden {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "the API server rejected this token: " + err.Error()})
+		} else {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"message": err.Error()})
+		}
+		return
+	}
+	s.setToken(w, r, token, int(s.tokenTTL.Seconds()))
+	log.Printf("login: %s", id.Username)
+	writeJSON(w, http.StatusOK, id)
+}
+
+func (s *server) logout(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	s.setToken(w, r, "", -1)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+/* ---------------- shared ---------------- */
+
+type ctxInfo struct {
+	Name      string `json:"name"`
+	Cluster   string `json:"cluster"`
+	Namespace string `json:"namespace"`
+}
+type authInfo struct {
+	Mode          string    `json:"mode"`
+	Authenticated bool      `json:"authenticated"`
+	User          *identity `json:"user,omitempty"`
+	Hint          string    `json:"hint,omitempty"` // how to get a token, shown on the login screen (KOREPILOT_LOGIN_HINT)
+}
+
+func (s *server) contexts(w http.ResponseWriter, r *http.Request) {
+	out := struct {
+		Current  string    `json:"current"`
+		Contexts []ctxInfo `json:"contexts"`
+		Auth     authInfo  `json:"auth"`
+	}{}
+	if s.mode == "token" {
+		out.Current = s.cluster
+		out.Contexts = []ctxInfo{{s.cluster, s.cluster, ""}}
+		out.Auth.Mode = "token"
+		out.Auth.Hint = os.Getenv("KOREPILOT_LOGIN_HINT")
+		if c, err := r.Cookie(tokenCookie); err == nil && c.Value != "" {
+			if id, code, err := s.whoami(r, c.Value); err == nil {
+				out.Auth.Authenticated, out.Auth.User = true, id
+			} else if code == http.StatusUnauthorized {
+				s.setToken(w, r, "", -1) // expired / revoked: forget it
+			}
+		}
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
 	names := make([]string, 0, len(s.raw.Contexts))
 	for n := range s.raw.Contexts {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	type ctx struct {
-		Name      string `json:"name"`
-		Cluster   string `json:"cluster"`
-		Namespace string `json:"namespace"`
-	}
-	out := struct {
-		Current  string `json:"current"`
-		Contexts []ctx  `json:"contexts"`
-	}{Current: s.raw.CurrentContext}
+	out.Current = s.raw.CurrentContext
+	out.Auth = authInfo{Mode: "kubeconfig", Authenticated: true}
 	for _, n := range names {
 		c := s.raw.Contexts[n]
-		out.Contexts = append(out.Contexts, ctx{n, c.Cluster, c.Namespace})
+		out.Contexts = append(out.Contexts, ctxInfo{n, c.Cluster, c.Namespace})
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(out)
+	writeJSON(w, http.StatusOK, out)
 }
 
 // /k8s/{url-encoded context}/api/v1/... -> https://apiserver/api/v1/...
@@ -97,8 +381,18 @@ func (s *server) k8s(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad context", http.StatusBadRequest)
 		return
 	}
-	p, err := s.proxyFor(ctxName)
-	if err != nil {
+	var p *httputil.ReverseProxy
+	if s.mode == "token" {
+		if ctxName != s.cluster {
+			http.Error(w, "unknown context "+ctxName, http.StatusNotFound)
+			return
+		}
+		if c, err := r.Cookie(tokenCookie); err != nil || c.Value == "" {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"kind": "Status", "message": "not logged in"})
+			return
+		}
+		p = s.tokenProx
+	} else if p, err = s.proxyFor(ctxName); err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
@@ -108,12 +402,31 @@ func (s *server) k8s(w http.ResponseWriter, r *http.Request) {
 	p.ServeHTTP(w, r2)
 }
 
+// rewriteTo points the outgoing request at the API server and strips browser credentials.
+func rewriteTo(pr *httputil.ProxyRequest, target *url.URL) {
+	pr.Out.URL.Scheme = target.Scheme
+	pr.Out.URL.Host = target.Host
+	pr.Out.URL.Path = path.Join("/", target.Path, pr.In.URL.Path)
+	pr.Out.URL.RawPath = ""
+	pr.Out.Host = target.Host
+	pr.Out.Header.Del("Authorization")
+	pr.Out.Header.Del("Cookie")
+	pr.Out.Header.Del("Origin")
+}
+
+func proxyError(name string) func(http.ResponseWriter, *http.Request, error) {
+	return func(w http.ResponseWriter, r *http.Request, err error) {
+		log.Printf("proxy %s %s: %v", name, r.URL.Path, err)
+		http.Error(w, err.Error(), http.StatusBadGateway)
+	}
+}
+
 func (s *server) proxyFor(ctxName string) (*httputil.ReverseProxy, error) {
 	if p, ok := s.proxies.Load(ctxName); ok {
 		return p.(*httputil.ReverseProxy), nil
 	}
 	if _, ok := s.raw.Contexts[ctxName]; !ok {
-		return nil, &httpErr{"unknown context " + ctxName}
+		return nil, fmt.Errorf("unknown context %s", ctxName)
 	}
 	cfg, err := clientcmd.NewNonInteractiveClientConfig(s.raw, ctxName, &clientcmd.ConfigOverrides{}, s.rules).ClientConfig()
 	if err != nil {
@@ -132,28 +445,21 @@ func (s *server) proxyFor(ctxName string) (*httputil.ReverseProxy, error) {
 		Transport:     tr,
 		FlushInterval: -1, // stream watch responses immediately
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.Out.URL.Scheme = target.Scheme
-			pr.Out.URL.Host = target.Host
-			pr.Out.URL.Path = path.Join("/", target.Path, pr.In.URL.Path)
-			pr.Out.URL.RawPath = ""
-			pr.Out.Host = target.Host
-			// never forward browser credentials; client-go sets its own Authorization
-			pr.Out.Header.Del("Authorization")
-			pr.Out.Header.Del("Cookie")
-			pr.Out.Header.Del("Origin")
+			rewriteTo(pr, target) // client-go sets its own Authorization
 		},
-		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			log.Printf("proxy %s %s: %v", ctxName, r.URL.Path, err)
-			http.Error(w, err.Error(), http.StatusBadGateway)
-		},
+		ErrorHandler: proxyError(ctxName),
 	}
 	actual, _ := s.proxies.LoadOrStore(ctxName, p)
 	return actual.(*httputil.ReverseProxy), nil
 }
 
-type httpErr struct{ msg string }
-
-func (e *httpErr) Error() string { return e.msg }
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	var b bytes.Buffer
+	_ = json.NewEncoder(&b).Encode(v)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_, _ = w.Write(b.Bytes())
+}
 
 // SPA: serve file if it exists, else index.html (client-side routing).
 func spa(root http.FileSystem) http.Handler {
@@ -170,7 +476,7 @@ func spa(root http.FileSystem) http.Handler {
 	})
 }
 
-// Reject requests whose Host isn't loopback (DNS-rebinding / LAN exposure guard).
+// kubeconfig mode: reject requests whose Host isn't loopback (DNS-rebinding / LAN exposure guard).
 func localOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.Host)
@@ -183,4 +489,38 @@ func localOnly(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// token mode: the cookie is SameSite=Strict already; on top of that, state-changing requests and
+// WebSocket upgrades (which SameSite doesn't fully cover) must come from a page of this same host.
+func sameOrigin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if needsOriginCheck(r) && !fromSameHost(r) {
+			http.Error(w, "cross-origin request refused", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func needsOriginCheck(r *http.Request) bool {
+	safe := r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions
+	return !safe || strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
+}
+
+// fromSameHost: no Origin (not a browser cross-site request) or an Origin naming the host the page was served from.
+func fromSameHost(r *http.Request) bool {
+	o := r.Header.Get("Origin")
+	if o == "" {
+		return true
+	}
+	u, err := url.Parse(o)
+	if err != nil {
+		return false
+	}
+	host := r.Header.Get("X-Forwarded-Host") // set by an ingress in front of us
+	if host == "" {
+		host = r.Host
+	}
+	return strings.EqualFold(u.Host, host)
 }

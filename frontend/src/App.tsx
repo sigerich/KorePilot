@@ -1,18 +1,45 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { stringify } from 'yaml';
-import { IconCpu, IconMenu, IconNetwork, IconPlus, IconMonitor, IconSearch, IconServer, IconX } from './Icons';
+import { IconCamera, IconCpu, IconDisk, IconImage, IconMenu, IconNetwork, IconPlus, IconMonitor, IconSearch, IconServer, IconX } from './Icons';
 import { R, useWatchList } from './k8s';
 import { NAD, NetPol, NetworkView, Service } from './Network';
 import { Node, NodeDetail, NodeLink, NodesList } from './Nodes';
 import { Serial } from './Serial';
+import { DV, StorageView } from './Storage';
+import { ImagesView } from './Images';
+import { restoreRes, snapRes, SnapshotsView, TakeSnapshot, useSnapshotApi, VMRestore, VMSnap } from './Snapshots';
 import { sizing, tone, VM, VMI } from './vm';
 import { TermKind, VmActions } from './actions';
 import { VmDetail } from './VmDetail';
 import { Vnc } from './Vnc';
 import { Wizard } from './Wizard';
+import { CopyButton } from './ui';
+import { LANGS, setLang, t, useLang } from './i18n';
+import { AuthInfo, Login } from './Login';
+import { UNAUTHORIZED } from './k8s';
 
-type Ctxs = { current: string; contexts: { name: string; cluster: string; namespace: string }[] };
+type Ctxs = { current: string; contexts: { name: string; cluster: string; namespace: string }[]; auth?: AuthInfo };
+const contextsQuery = { queryKey: ['contexts'], queryFn: async (): Promise<Ctxs> => (await fetch('/api/contexts')).json() };
+
+/** Token mode: the login screen until the backend has a valid token; then the console. */
+export function App() {
+  const qc = useQueryClient();
+  const ctxs = useQuery(contextsQuery);
+  useEffect(() => {
+    // a 401 from the API (token expired / revoked): re-check, which shows the login screen again
+    const on = () => qc.invalidateQueries({ queryKey: ['contexts'] });
+    addEventListener(UNAUTHORIZED, on);
+    return () => removeEventListener(UNAUTHORIZED, on);
+  }, [qc]);
+  const auth = ctxs.data?.auth;
+  if (auth?.mode === 'token' && !auth.authenticated) {
+    // drop everything cached under the previous identity, then load the console
+    return <Login hint={auth.hint} onDone={() => (qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'contexts' }), qc.invalidateQueries({ queryKey: ['contexts'] }))} />;
+  }
+  return <Console />;
+}
+
 
 const persist = (k: string, v: string) => localStorage.setItem(`korepilot.${k}`, v);
 const restore = (k: string) => localStorage.getItem(`korepilot.${k}`) ?? undefined;
@@ -21,11 +48,12 @@ const restore = (k: string) => localStorage.getItem(`korepilot.${k}`) ?? undefin
 const ns = 'korepilot-vms';
 
 // Tiny hash router: #/vm/<name>, #/nodes, #/node/<name>; anything else is the VM list.
-type Route = { view: 'vms' | 'vm' | 'nodes' | 'node' | 'network' | 'new'; name?: string };
+type Route = { view: 'vms' | 'vm' | 'nodes' | 'node' | 'network' | 'storage' | 'images' | 'snapshots' | 'new'; name?: string };
 function parseHash(): Route {
-  const m = location.hash.match(/^#\/(vm|node|nodes|network|new)(?:\/(.+))?$/);
+  const m = location.hash.match(/^#\/(vm|node|nodes|network|storage|images|snapshots|new)(?:\/(.+))?$/);
   if (!m) return { view: 'vms' };
-  if (m[1] === 'nodes' || m[1] === 'network' || m[1] === 'new') return { view: m[1] };
+  if (m[1] === 'new') return { view: 'new', name: m[2] && decodeURIComponent(m[2]) };
+  if (m[1] === 'nodes' || m[1] === 'network' || m[1] === 'storage' || m[1] === 'images' || m[1] === 'snapshots') return { view: m[1] };
   return m[2] ? { view: m[1] as 'vm' | 'node', name: decodeURIComponent(m[2]) } : { view: 'vms' };
 }
 function useRoute() {
@@ -38,8 +66,9 @@ function useRoute() {
   return r;
 }
 
-export function App() {
-  const ctxs = useQuery({ queryKey: ['contexts'], queryFn: async (): Promise<Ctxs> => (await fetch('/api/contexts')).json() });
+function Console() {
+  const qc = useQueryClient();
+  const ctxs = useQuery(contextsQuery);
   const [ctx, setCtx] = useState<string>();
   const [term, setTerm] = useState<{ ns: string; name: string; kind: TermKind }>();
   const route = useRoute();
@@ -48,9 +77,10 @@ export function App() {
   const [err, setErr] = useState<string>();
   const [vmFilter, setVmFilter] = useState('');
   const [navOpen, setNavOpen] = useState(false);
+  const lang = useLang();
 
   useEffect(() => {
-    if (!ctx && ctxs.data) setCtx(restore('ctx') ?? ctxs.data.current);
+    if (!ctx && ctxs.data) setCtx(ctxs.data.contexts.some((c) => c.name === restore('ctx')) ? restore('ctx') : ctxs.data.current);
   }, [ctxs.data, ctx]);
 
   const vms = useWatchList<VM>(ctx, R.vms, ns);
@@ -61,12 +91,23 @@ export function App() {
   const nads = useWatchList<NAD>(netCtx, R.nads, ns);
   const svcs = useWatchList<Service>(netCtx, R.services, ns);
   const pols = useWatchList<NetPol>(netCtx, R.netpols, ns);
+  // DataVolumes likewise, only on the Storage and Images pages.
+  const dvs = useWatchList<DV>(route.view === 'storage' || route.view === 'images' ? ctx : undefined, R.dvs, ns);
+  // Snapshots: on the Snapshots page and on a VM's page (its Snapshots card); restores only on the page.
+  const snapApi = useSnapshotApi(ctx);
+  const sv = snapApi.version ?? 'v1beta1';
+  const snaps = useWatchList<VMSnap>(snapApi.version && (route.view === 'snapshots' || route.view === 'vm') ? ctx : undefined, snapRes(sv), ns);
+  const restores = useWatchList<VMRestore>(snapApi.version && route.view === 'snapshots' ? ctx : undefined, restoreRes(sv), ns);
+  const [snapOf, setSnapOf] = useState<{ vm?: VM }>();
+  const takeSnap = snapApi.version ? (vm?: VM) => setSnapOf({ vm }) : undefined;
 
   const vmiBy = useMemo(() => {
     const m = new Map<string, VMI>();
     vmis.data?.items.forEach((i) => m.set(`${i.metadata.namespace}/${i.metadata.name}`, i));
     return m;
   }, [vmis.data]);
+
+  const yamlText = yamlOf ? stringify({ ...yamlOf, metadata: { ...yamlOf.metadata, managedFields: undefined } }) : '';
 
   const vmShown = (vms.data?.items ?? []).filter((v) => v.metadata.name.toLowerCase().includes(vmFilter.toLowerCase()));
 
@@ -81,11 +122,11 @@ export function App() {
           </span>
           <div>
             <div className="brand-name">KorePilot</div>
-            <div className="brand-sub">KubeVirt console</div>
+            <div className="brand-sub">{t('KubeVirt console')}</div>
           </div>
         </div>
 
-        <div className="side-head">Context</div>
+        <div className="side-head">{t('Context')}</div>
         <select
           className="side-select"
           value={ctx ?? ''}
@@ -96,46 +137,105 @@ export function App() {
           ))}
         </select>
 
-        <div className="side-head">Workloads</div>
+        <div className="side-head">{t('Workloads')}</div>
         <div className="onto-list">
           <a className={`onto-item ${route.view.startsWith('vm') ? 'active' : ''}`} href="#/" onClick={() => setNavOpen(false)}>
             <IconServer />
-            <span className="truncate">Virtual machines</span>
+            <span className="truncate">{t('Virtual machines')}</span>
             {vms.data ? <span className="tag">{vms.data.items.length}</span> : null}
           </a>
+          <a className={`onto-item ${route.view === 'snapshots' ? 'active' : ''}`} href="#/snapshots" onClick={() => setNavOpen(false)}>
+            <IconCamera />
+            <span className="truncate">{t('Snapshots')}</span>
+          </a>
         </div>
-        <div className="side-head">Infrastructure</div>
+        <div className="side-head">{t('Infrastructure')}</div>
         <div className="onto-list grow">
           <a className={`onto-item ${route.view.startsWith('node') ? 'active' : ''}`} href="#/nodes" onClick={() => setNavOpen(false)}>
             <IconCpu />
-            <span className="truncate">Nodes</span>
+            <span className="truncate">{t('Nodes')}</span>
             {nodes.data ? <span className="tag">{nodes.data.items.length}</span> : null}
           </a>
           <a className={`onto-item ${route.view === 'network' ? 'active' : ''}`} href="#/network" onClick={() => setNavOpen(false)}>
             <IconNetwork />
-            <span className="truncate">Network</span>
+            <span className="truncate">{t('Network')}</span>
           </a>
-          {nodes.error && <div className="side-error">Nodes: {(nodes.error as Error).message}</div>}
+          <a className={`onto-item ${route.view === 'storage' ? 'active' : ''}`} href="#/storage" onClick={() => setNavOpen(false)}>
+            <IconDisk />
+            <span className="truncate">{t('Storage')}</span>
+          </a>
+          <a className={`onto-item ${route.view === 'images' ? 'active' : ''}`} href="#/images" onClick={() => setNavOpen(false)}>
+            <IconImage />
+            <span className="truncate">{t('Images')}</span>
+          </a>
+          {nodes.error && <div className="side-error">{t('Nodes')}: {(nodes.error as Error).message}</div>}
         </div>
 
-        <div className="side-foot">{ctxs.error ? 'Backend unreachable' : ctx ? `Cluster · ${ctxs.data?.contexts.find((c) => c.name === ctx)?.cluster ?? ctx}` : 'Loading contexts…'}</div>
+        <div className="side-foot">
+          <span className="truncate">
+            {ctxs.error
+              ? t('Backend unreachable')
+              : ctx
+                ? t('Cluster · {name}', { name: ctxs.data?.contexts.find((c) => c.name === ctx)?.cluster ?? ctx })
+                : t('Loading contexts…')}
+            {ctxs.data?.auth?.mode === 'token' && ctxs.data.auth.user && (
+              <span className="side-user">
+                <span className="truncate" title={ctxs.data.auth.user.groups?.join(', ')}>{ctxs.data.auth.user.username}</span>
+                <button
+                  className="linkish"
+                  onClick={async () => {
+                    await fetch('/api/logout', { method: 'POST' });
+                    qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'contexts' });
+                    qc.invalidateQueries({ queryKey: ['contexts'] });
+                  }}
+                >
+                  {t('Sign out')}
+                </button>
+              </span>
+            )}
+          </span>
+          <div className="lang-switch" role="group" aria-label={t('Language')}>
+            {LANGS.map((l) => (
+              <button key={l} className={l === lang ? 'active' : ''} aria-pressed={l === lang} onClick={() => setLang(l)}>
+                {l.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        </div>
       </aside>
 
       {navOpen && <div className="nav-scrim" onClick={() => setNavOpen(false)} />}
 
       <div className="main">
         <div className="mobile-bar">
-          <button className="icon-btn" onClick={() => setNavOpen(true)} aria-label="Menu"><IconMenu /></button>
+          <button className="icon-btn" onClick={() => setNavOpen(true)} aria-label={t('Menu')}><IconMenu /></button>
           KorePilot
         </div>
 
         {err && route.view !== 'vms' && (
           <div className="errbar">
             <span>{err}</span>
-            <button className="icon-btn" onClick={() => setErr(undefined)} aria-label="Dismiss"><IconX /></button>
+            <button className="icon-btn" onClick={() => setErr(undefined)} aria-label={t('Dismiss')}><IconX /></button>
           </div>
         )}
-        {route.view === 'network' && ctx ? (
+        {route.view === 'snapshots' && ctx ? (
+          <SnapshotsView
+            ctx={ctx}
+            ns={ns}
+            version={snapApi.version}
+            missing={snapApi.missing}
+            snaps={snaps.data?.items}
+            snapsError={snaps.error as Error | null}
+            restores={restores.data?.items}
+            vms={vms.data?.items ?? []}
+            vmis={vmis.data?.items ?? []}
+            onTake={() => takeSnap?.()}
+          />
+        ) : route.view === 'images' && ctx ? (
+          <ImagesView ctx={ctx} ns={ns} dvs={dvs.data?.items ?? []} vms={vms.data?.items ?? []} />
+        ) : route.view === 'storage' && ctx ? (
+          <StorageView ctx={ctx} ns={ns} dvs={dvs.data?.items} error={dvs.error as Error | null} vms={vms.data?.items ?? []} />
+        ) : route.view === 'network' && ctx ? (
           <NetworkView
             ns={ns}
             vms={vms.data?.items ?? []}
@@ -149,18 +249,22 @@ export function App() {
         ) : route.view === 'node' && ctx ? (
           (() => {
             const n = nodes.data?.items.find((x) => x.metadata.name === route.name);
-            if (!n) return <div className="state"><p>{nodes.data ? `Node ${route.name} not found.` : 'Loading…'}</p><a className="btn" href="#/nodes">Back to nodes</a></div>;
+            if (!n) return <div className="state"><p>{nodes.data ? t('Node {name} not found.', { name: route.name }) : t('Loading…')}</p><a className="btn" href="#/nodes">{t('Back to nodes')}</a></div>;
             return <NodeDetail ctx={ctx} node={n} vms={vms.data?.items ?? []} vmis={vmis.data?.items ?? []} />;
           })()
         ) : selected && ctx ? (
           (() => {
             const v = vms.data?.items.find((x) => x.metadata.name === selected);
-            if (!v) return <div className="state"><p>{vms.data ? `VirtualMachine ${selected} not found.` : 'Loading…'}</p><button className="btn" onClick={() => (location.hash = '')}>Back to the list</button></div>;
+            if (!v) return <div className="state"><p>{vms.data ? t('VirtualMachine {name} not found.', { name: selected }) : t('Loading…')}</p><button className="btn" onClick={() => (location.hash = '')}>{t('Back to the list')}</button></div>;
             return (
               <VmDetail
                 ctx={ctx}
                 vm={v}
                 vmi={vmiBy.get(`${v.metadata.namespace}/${v.metadata.name}`)}
+                vms={vms.data?.items ?? []}
+                snaps={snaps.data?.items}
+                snapVersion={snapApi.version}
+                onSnapshot={takeSnap && (() => takeSnap(v))}
                 onBack={() => (location.hash = '')}
                 onError={setErr}
                 onTerm={(kind) => setTerm({ ns: v.metadata.namespace!, name: v.metadata.name, kind })}
@@ -172,45 +276,45 @@ export function App() {
         <div className="browser">
           <div className="browser-head">
             <div className="page-title">
-              <h1>Virtual machines</h1>
+              <h1>{t('Virtual machines')}</h1>
                           </div>
             <div className="toolbar">
               <label className="search small">
                 <IconSearch />
-                <input placeholder="Filter VMs" value={vmFilter} onChange={(e) => setVmFilter(e.target.value)} />
+                <input placeholder={t('Filter VMs')} value={vmFilter} onChange={(e) => setVmFilter(e.target.value)} />
               </label>
-              <button className="btn btn-primary" onClick={() => (location.hash = '#/new')} disabled={!ctx}><IconPlus /> New VM</button>
+              <button className="btn btn-primary" onClick={() => (location.hash = '#/new')} disabled={!ctx}><IconPlus /> {t('New VM')}</button>
             </div>
           </div>
 
           {err && (
             <div className="errbar">
               <span>{err}</span>
-              <button className="icon-btn" onClick={() => setErr(undefined)} aria-label="Dismiss"><IconX /></button>
+              <button className="icon-btn" onClick={() => setErr(undefined)} aria-label={t('Dismiss')}><IconX /></button>
             </div>
           )}
 
           <div className="table-wrap">
             {vms.error ? (
-              <div className="state"><p>VMs: {(vms.error as Error).message}</p><p>Is KubeVirt installed on this cluster?</p></div>
+              <div className="state"><p>{t('VMs')}: {(vms.error as Error).message}</p><p>{t('Is KubeVirt installed on this cluster?')}</p></div>
             ) : !vms.data ? (
-              <div className="state"><p>Loading…</p></div>
+              <div className="state"><p>{t('Loading…')}</p></div>
             ) : vmShown.length === 0 ? (
               <div className="state">
                 <IconServer width={28} height={28} />
-                <p>No VirtualMachines{vmFilter ? ` matching “${vmFilter}”` : ''}.</p>
+                <p>{vmFilter ? t('No VirtualMachines matching “{q}”.', { q: vmFilter }) : t('No VirtualMachines.')}</p>
               </div>
             ) : (
               <table className="objects">
                 <thead>
                   <tr>
-                    <th>Name</th>
-                    <th>Status</th>
+                    <th>{t('Name')}</th>
+                    <th>{t('Status')}</th>
                     <th className="col-num">CPU</th>
-                    <th className="col-num">Memory</th>
-                    <th className="hide-sm">Node</th>
+                    <th className="col-num">{t('Memory')}</th>
+                    <th className="hide-sm">{t('Node')}</th>
                     <th className="hide-sm">IP</th>
-                    <th className="hide-sm">Run strategy</th>
+                    <th className="hide-sm">{t('Run strategy')}</th>
                     <th className="col-actions" />
                   </tr>
                 </thead>
@@ -243,6 +347,7 @@ export function App() {
                             vmi={vmi}
                             compact
                             onError={setErr}
+                            onSnapshot={takeSnap && (() => takeSnap(v))}
                             onTerm={(kind) => setTerm({ ns: v.metadata.namespace!, name: v.metadata.name, kind })}
                             onYaml={() => setYamlOf(v)}
                           />
@@ -256,9 +361,9 @@ export function App() {
           </div>
 
           <div className="browser-foot">
-            {vmShown.length} VM{vmShown.length === 1 ? '' : 's'}
+            {t(vmShown.length === 1 ? '{n} VM' : '{n} VMs', { n: vmShown.length })}
             {' · '}
-            {vmShown.filter((v) => v.status?.printableStatus === 'Running').length} running
+            {t('{n} running', { n: vmShown.filter((v) => v.status?.printableStatus === 'Running').length })}
           </div>
         </div>
         )}
@@ -271,12 +376,24 @@ export function App() {
           ns={ns}
           vms={vms.data?.items ?? []}
           nodes={nodes.data?.items ?? []}
+          initialDv={route.name}
           onClose={() => (location.hash = '#/')}
           onCreated={(name) => (location.hash = `#/vm/${encodeURIComponent(name)}`)}
         />
       )}
       {term && ctx && term.kind === 'vnc' && <Vnc ctx={ctx} ns={term.ns} name={term.name} onClose={() => setTerm(undefined)} />}
       {term && ctx && term.kind === 'serial' && <Serial ctx={ctx} ns={term.ns} name={term.name} onClose={() => setTerm(undefined)} />}
+      {snapOf && ctx && snapApi.version && (
+        <TakeSnapshot
+          ctx={ctx}
+          ns={ns}
+          version={snapApi.version}
+          vms={vms.data?.items ?? []}
+          vmis={vmis.data?.items ?? []}
+          vm={snapOf.vm}
+          onClose={() => setSnapOf(undefined)}
+        />
+      )}
       {yamlOf && (
         <div className="drawer-backdrop" onClick={() => setYamlOf(undefined)}>
           <div className="drawer" onClick={(e) => e.stopPropagation()}>
@@ -285,9 +402,10 @@ export function App() {
                 <h2>{yamlOf.metadata.name}</h2>
                 <div className="key-line">{yamlOf.apiVersion} · {yamlOf.kind} · {yamlOf.metadata.namespace}</div>
               </div>
-              <button className="icon-btn" onClick={() => setYamlOf(undefined)} aria-label="Close"><IconX /></button>
+              <CopyButton text={yamlText} />
+              <button className="icon-btn" onClick={() => setYamlOf(undefined)} aria-label={t('Close')}><IconX /></button>
             </div>
-            <pre className="code">{stringify({ ...yamlOf, metadata: { ...yamlOf.metadata, managedFields: undefined } })}</pre>
+            <pre className="code">{yamlText}</pre>
           </div>
         </div>
       )}

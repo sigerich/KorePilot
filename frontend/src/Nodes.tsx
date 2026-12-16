@@ -3,7 +3,10 @@ import { useState } from 'react';
 import { IconChevron, IconCpu, IconSearch, IconServer } from './Icons';
 import { k8s, KObj } from './k8s';
 import { Card, KV, Usage } from './ui';
+import { MetricsCard } from './Metrics';
+import { q } from './prom';
 import { age, bytes, Condition, cores, fmtBytes, fmtCores, sizing, tone, VM, VMI } from './vm';
+import { t } from './i18n';
 
 export type Node = KObj<
   { unschedulable?: boolean; taints?: { key: string; value?: string; effect: string }[]; podCIDR?: string; providerID?: string },
@@ -33,7 +36,7 @@ type Pod = {
 const KV_PREFIX = /\.node\.kubevirt\.io\/|^feature\.node\.kubernetes\.io\//;
 
 export const nodeReady = (n: Node) => n.status?.conditions?.find((c) => c.type === 'Ready')?.status === 'True';
-export const nodeStatus = (n: Node) => (nodeReady(n) ? 'Ready' : 'NotReady') + (n.spec?.unschedulable ? ' · Cordoned' : '');
+export const nodeStatus = (n: Node) => (nodeReady(n) ? 'Ready' : 'NotReady') + (n.spec?.unschedulable ? ` · ${t('Cordoned')}` : '');
 const roles = (n: Node) =>
   Object.keys(n.metadata.labels ?? {})
     .filter((k) => k.startsWith('node-role.kubernetes.io/'))
@@ -90,28 +93,28 @@ export function NodesList({ ctx, nodes, vms, vmis }: { ctx: string; nodes?: Node
   return (
     <div className="browser">
       <div className="browser-head">
-        <div className="page-title"><h1>Nodes</h1></div>
+        <div className="page-title"><h1>{t('Nodes')}</h1></div>
         <div className="toolbar">
           <label className="search small">
             <IconSearch />
-            <input placeholder="Filter nodes" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <input placeholder={t('Filter nodes')} value={filter} onChange={(e) => setFilter(e.target.value)} />
           </label>
         </div>
       </div>
       <div className="table-wrap">
         {!nodes ? (
-          <div className="state"><p>Loading…</p></div>
+          <div className="state"><p>{t('Loading…')}</p></div>
         ) : (
           <table className="objects">
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Status</th>
-                <th>VMs</th>
-                <th>CPU used</th>
-                <th>Memory used</th>
-                <th className="hide-sm">Allocated to VMs</th>
-                <th className="hide-sm">Roles</th>
+                <th>{t('Name')}</th>
+                <th>{t('Status')}</th>
+                <th>{t('VMs')}</th>
+                <th>{t('CPU used')}</th>
+                <th>{t('Memory used')}</th>
+                <th className="hide-sm">{t('Allocated to VMs')}</th>
+                <th className="hide-sm">{t('Roles')}</th>
                 <th className="hide-sm">Kubelet</th>
               </tr>
             </thead>
@@ -131,11 +134,11 @@ export function NodesList({ ctx, nodes, vms, vmis }: { ctx: string; nodes?: Node
                     </td>
                     <td>
                       <span className={`pill ${nodeReady(n) ? (n.spec?.unschedulable ? 'warn' : 'live') : 'down'}`}>{nodeStatus(n)}</span>{' '}
-                      {!vmSchedulable(n) && <span className="pill idle" title="kubevirt.io/schedulable is not true">no VMs</span>}
+                      {!vmSchedulable(n) && <span className="pill idle" title={t('kubevirt.io/schedulable is not true')}>{t('no VMs')}</span>}
                     </td>
                     <td>{l ? l.vms.length : 0}</td>
-                    <td>{u ? <Usage used={cores(u.cpu)} total={capCpu} fmt={fmtCores} /> : <span className="muted">{metrics.error ? 'no metrics' : '…'}</span>}</td>
-                    <td>{u ? <Usage used={bytes(u.memory)} total={capMem} /> : <span className="muted">{metrics.error ? 'no metrics' : '…'}</span>}</td>
+                    <td>{u ? <Usage used={cores(u.cpu)} total={capCpu} fmt={fmtCores} /> : <span className="muted">{metrics.error ? t('no metrics') : '…'}</span>}</td>
+                    <td>{u ? <Usage used={bytes(u.memory)} total={capMem} /> : <span className="muted">{metrics.error ? t('no metrics') : '…'}</span>}</td>
                     <td className="hide-sm muted">{l ? `${l.cpu} vCPU · ${fmtBytes(l.mem)}` : '—'}</td>
                     <td className="hide-sm muted">{roles(n)}</td>
                     <td className="hide-sm muted">{n.status?.nodeInfo?.kubeletVersion}</td>
@@ -147,7 +150,7 @@ export function NodesList({ ctx, nodes, vms, vmis }: { ctx: string; nodes?: Node
         )}
       </div>
       <div className="browser-foot">
-        {shown.length} node{shown.length === 1 ? '' : 's'} · {shown.filter(nodeReady).length} ready · {shown.filter(vmSchedulable).length} can run VMs
+        {t(shown.length === 1 ? '{n} node' : '{n} nodes', { n: shown.length })} · {t('{n} ready', { n: shown.filter(nodeReady).length })} · {t('{n} can run VMs', { n: shown.filter(vmSchedulable).length })}
       </div>
     </div>
   );
@@ -198,7 +201,7 @@ export function NodeDetail({ ctx, node, vms, vmis }: { ctx: string; node: Node; 
   const heartbeat = node.metadata.annotations?.['kubevirt.io/heartbeat'];
   const kvDev = (k: string) => {
     const a = st.allocatable?.[`devices.kubevirt.io/${k}`];
-    return a === undefined ? undefined : a === '0' ? <span className="muted">not available</span> : 'available';
+    return a === undefined ? undefined : a === '0' ? <span className="muted">{t('not available')}</span> : t('available');
   };
   const plainLabels = Object.entries(L).filter(([k]) => !KV_PREFIX.test(k));
   const hiddenLabels = Object.keys(L).length - plainLabels.length;
@@ -210,7 +213,7 @@ export function NodeDetail({ ctx, node, vms, vmis }: { ctx: string; node: Node; 
     <div className="browser">
       <div className="browser-head">
         <div className="page-title">
-          <a className="crumb" href="#/nodes">Nodes</a>
+          <a className="crumb" href="#/nodes">{t('Nodes')}</a>
           <IconChevron className="crumb-sep" />
           <h1>{name}</h1>
           <span className={`pill ${ready ? (node.spec?.unschedulable ? 'warn' : 'live') : 'down'}`}>{nodeStatus(node)}</span>
@@ -218,84 +221,119 @@ export function NodeDetail({ ctx, node, vms, vmis }: { ctx: string; node: Node; 
       </div>
 
       <div className="detail">
-        <Card title="Overview">
+        <Card title={t('Overview')}>
           <KV rows={[
-            ['Roles', roles(node)],
-            ['Addresses', <span className="lines">{(st.addresses ?? []).map((a) => <span key={a.type + a.address}><span className="mono">{a.address}</span> <span className="muted">{a.type}</span></span>)}</span>],
-            ['Created', <span title={node.metadata.creationTimestamp}>{age(node.metadata.creationTimestamp)} ago</span>],
+            [t('Roles'), roles(node)],
+            [t('Addresses'), <span className="lines">{(st.addresses ?? []).map((a) => <span key={a.type + a.address}><span className="mono">{a.address}</span> <span className="muted">{a.type}</span></span>)}</span>],
+            [t('Created'), <span title={node.metadata.creationTimestamp}>{t('{age} ago', { age: age(node.metadata.creationTimestamp) })}</span>],
             ['OS', st.nodeInfo?.osImage],
-            ['Kernel', st.nodeInfo?.kernelVersion && <span className="mono">{st.nodeInfo.kernelVersion}</span>],
-            ['Architecture', st.nodeInfo?.architecture],
+            [t('Kernel'), st.nodeInfo?.kernelVersion && <span className="mono">{st.nodeInfo.kernelVersion}</span>],
+            [t('Architecture'), st.nodeInfo?.architecture],
             ['Kubelet', st.nodeInfo?.kubeletVersion],
-            ['Runtime', st.nodeInfo?.containerRuntimeVersion],
-            ['Pods', pods.data && `${podCount} / ${st.allocatable?.pods ?? '?'}`],
-            ['Scheduling', node.spec?.unschedulable ? <span className="pill warn">Cordoned</span> : 'Schedulable'],
-            ['Taints', node.spec?.taints?.length ? (
+            [t('Runtime'), st.nodeInfo?.containerRuntimeVersion],
+            [t('Pods'), pods.data && `${podCount} / ${st.allocatable?.pods ?? '?'}`],
+            [t('Scheduling'), node.spec?.unschedulable ? <span className="pill warn">{t('Cordoned')}</span> : t('Schedulable')],
+            [t('Taints'), node.spec?.taints?.length ? (
               <span className="chips">{node.spec.taints.map((t) => <span key={t.key + t.effect} className="chip mono">{t.key}{t.value ? `=${t.value}` : ''}:{t.effect}</span>)}</span>
-            ) : 'none'],
+            ) : t('none')],
           ]} />
         </Card>
 
-        <Card title="Resources" extra={metrics.error ? <span className="muted sub">metrics-server not available</span> : undefined}>
+        <Card title={t('Resources')} extra={metrics.error ? <span className="muted sub">{t('metrics-server not available')}</span> : undefined}>
           <table className="mini">
-            <thead><tr><th /><th>CPU</th><th>Memory</th></tr></thead>
+            <thead><tr><th /><th>CPU</th><th>{t('Memory')}</th></tr></thead>
             <tbody>
               <tr>
-                <td className="muted">Used now</td>
+                <td className="muted">{t('Used now')}</td>
                 <td>{u ? <Usage used={cores(u.cpu)} total={allocCpu} fmt={fmtCores} /> : '—'}</td>
                 <td>{u ? <Usage used={bytes(u.memory)} total={allocMem} /> : '—'}</td>
               </tr>
               <tr>
-                <td className="muted">Requested by pods</td>
+                <td className="muted">{t('Requested by pods')}</td>
                 <td>{pods.data ? <Usage used={reqCpu} total={allocCpu} fmt={fmtCores} /> : '…'}</td>
                 <td>{pods.data ? <Usage used={reqMem} total={allocMem} /> : '…'}</td>
               </tr>
               <tr>
-                <td className="muted">Given to VMs</td>
+                <td className="muted">{t('Given to VMs')}</td>
                 <td>{load ? <Usage used={load.cpu} total={allocCpu} fmt={(n) => (n === undefined ? undefined : `${n} vCPU`)} /> : '—'}</td>
                 <td>{load ? <Usage used={load.mem} total={allocMem} /> : '—'}</td>
               </tr>
-              <tr><td className="muted">Allocatable</td><td>{fmtCores(allocCpu)}</td><td>{fmtBytes(allocMem)}</td></tr>
-              <tr><td className="muted">Capacity</td><td>{fmtCores(capCpu)}</td><td>{fmtBytes(capMem)}</td></tr>
+              <tr><td className="muted">{t('Allocatable')}</td><td>{fmtCores(allocCpu)}</td><td>{fmtBytes(allocMem)}</td></tr>
+              <tr><td className="muted">{t('Capacity')}</td><td>{fmtCores(capCpu)}</td><td>{fmtBytes(capMem)}</td></tr>
             </tbody>
           </table>
           {accelerators(node).length > 0 && (
-            <KV rows={accelerators(node).map(([k, v]) => [k.split('/')[1], <span>{st.allocatable?.[k] ?? 0} allocatable / {v} <span className="muted mono sub">{k}</span></span>])} />
+            <KV rows={accelerators(node).map(([k, v]) => [k.split('/')[1], <span>{t('{a} allocatable / {c}', { a: st.allocatable?.[k] ?? 0, c: v })} <span className="muted mono sub">{k}</span></span>])} />
           )}
         </Card>
 
+        <MetricsCard
+          ctx={ctx}
+          panels={(() => {
+            // cAdvisor's root cgroup (id="/") is the whole node; its instance label is the node name here.
+            const inst = `id="/",instance=~${q(`${name}(:.*)?`)}`;
+            const vmSel = `node=${q(name)}`;
+            const nic = `interface=~"(en|eth|bond|wl).*"`; // physical NICs, not veth / bridges / CNI
+            return [
+              {
+                title: t('CPU'), unit: 'cores' as const,
+                series: [
+                  { name: t('Whole node'), expr: `sum(rate(container_cpu_usage_seconds_total{${inst}}[$__rate]))` },
+                  { name: t('VMs'), expr: `sum(rate(kubevirt_vmi_cpu_usage_seconds_total{${vmSel}}[$__rate]))` },
+                ],
+                ref: { label: t('Capacity'), value: capCpu },
+              },
+              {
+                title: t('Memory'), unit: 'bytes' as const,
+                series: [
+                  { name: t('Whole node'), expr: `sum(container_memory_working_set_bytes{${inst}})` },
+                  { name: t('VMs'), expr: `sum(kubevirt_vmi_memory_resident_bytes{${vmSel}})` },
+                ],
+                ref: { label: t('Capacity'), value: capMem },
+              },
+              {
+                title: t('Network (physical NICs)'), unit: 'Bps' as const,
+                series: [
+                  { name: t('Received'), expr: `sum(rate(container_network_receive_bytes_total{${inst},${nic}}[$__rate]))` },
+                  { name: t('Sent'), expr: `sum(rate(container_network_transmit_bytes_total{${inst},${nic}}[$__rate]))` },
+                ],
+              },
+            ];
+          })()}
+        />
+
         <Card
-          title="Virtualization"
-          extra={<span className={`pill ${vmSchedulable(node) ? 'live' : 'down'}`}>{vmSchedulable(node) ? 'Can run VMs' : 'Cannot run VMs'}</span>}
+          title={t('Virtualization')}
+          extra={<span className={`pill ${vmSchedulable(node) ? 'live' : 'down'}`}>{vmSchedulable(node) ? t('Can run VMs') : t('Cannot run VMs')}</span>}
         >
           <KV rows={[
-            ['Host CPU', hostModel && <span>{hostModel}{vendor && <span className="muted"> · {vendor}</span>}</span>],
-            ['TSC frequency', tsc && `${(Number(tsc) / 1e9).toFixed(2)} GHz${L['cpu-timer.node.kubevirt.io/tsc-scalable'] === 'true' ? ' · scalable' : ''}`],
+            [t('Host CPU'), hostModel && <span>{hostModel}{vendor && <span className="muted"> · {vendor}</span>}</span>],
+            [t('TSC frequency'), tsc && `${(Number(tsc) / 1e9).toFixed(2)} GHz${L['cpu-timer.node.kubevirt.io/tsc-scalable'] === 'true' ? ` · ${t('scalable')}` : ''}`],
             ['KVM', kvDev('kvm')],
             ['vhost-net', kvDev('vhost-net')],
             ['TUN', kvDev('tun')],
             ['AMD SEV', kvDev('sev')],
-            ['CPU manager', L['kubevirt.io/cpumanager'] && (L['kubevirt.io/cpumanager'] === 'true' ? 'enabled (dedicated CPUs possible)' : 'disabled')],
-            ['KSM', L['kubevirt.io/ksm-enabled'] && (L['kubevirt.io/ksm-enabled'] === 'true' ? 'enabled' : 'disabled')],
-            ['Machine types', machineTypes.length ? machineTypes.filter((m) => !m.startsWith('pc-')).join(', ') + ` · ${machineTypes.length} total` : undefined],
-            ['CPU models', cpuModels.length ? (
+            [t('CPU manager'), L['kubevirt.io/cpumanager'] && (L['kubevirt.io/cpumanager'] === 'true' ? t('enabled (dedicated CPUs possible)') : t('disabled'))],
+            ['KSM', L['kubevirt.io/ksm-enabled'] && (L['kubevirt.io/ksm-enabled'] === 'true' ? t('enabled') : t('disabled'))],
+            [t('Machine types'), machineTypes.length ? machineTypes.filter((m) => !m.startsWith('pc-')).join(', ') + ' · ' + t('{n} total', { n: machineTypes.length }) : undefined],
+            [t('CPU models'), cpuModels.length ? (
               <span>
-                {cpuModels.length} usable{' '}
-                <button className="linkish" onClick={() => setShowModels(!showModels)}>{showModels ? 'hide' : 'show'}</button>
+                {t('{n} usable', { n: cpuModels.length })}{' '}
+                <button className="linkish" onClick={() => setShowModels(!showModels)}>{showModels ? t('hide') : t('show')}</button>
                 {showModels && <span className="chips models">{cpuModels.map((m) => <span key={m} className="chip">{m}</span>)}</span>}
               </span>
             ) : undefined],
-            ['CPU features', cpuFeatures.length ? `${cpuFeatures.length} advertised` : undefined],
-            ['virt-handler', heartbeat && <span title={heartbeat}>heartbeat {age(heartbeat)} ago</span>],
+            [t('CPU features'), cpuFeatures.length ? t('{n} advertised', { n: cpuFeatures.length }) : undefined],
+            ['virt-handler', heartbeat && <span title={heartbeat}>{t('heartbeat {age} ago', { age: age(heartbeat) })}</span>],
           ]} />
         </Card>
 
-        <Card title="Virtual machines on this node">
+        <Card title={t('Virtual machines on this node')}>
           {!load?.vms.length ? (
-            <p className="muted">No VMs running here.</p>
+            <p className="muted">{t('No VMs running here.')}</p>
           ) : (
             <table className="mini">
-              <thead><tr><th>Name</th><th>Status</th><th className="col-num">vCPU</th><th className="col-num">Memory</th><th>IP</th></tr></thead>
+              <thead><tr><th>{t('Name')}</th><th>{t('Status')}</th><th className="col-num">vCPU</th><th className="col-num">{t('Memory')}</th><th>IP</th></tr></thead>
               <tbody>
                 {load.vms.map(({ vm, vmi }) => {
                   const s = sizing(vm, vmi);
@@ -315,9 +353,9 @@ export function NodeDetail({ ctx, node, vms, vmis }: { ctx: string; node: Node; 
           )}
         </Card>
 
-        <Card title="Conditions" full>
+        <Card title={t('Conditions')} full>
           <table className="mini">
-            <thead><tr><th>Type</th><th>Status</th><th>Reason</th><th>Message</th><th>Changed</th></tr></thead>
+            <thead><tr><th>{t('Type')}</th><th>{t('Status')}</th><th>{t('Reason')}</th><th>{t('Message')}</th><th>{t('Changed')}</th></tr></thead>
             <tbody>
               {conds.map((c) => {
                 // Ready (and etcd voter) are good when True; the pressure / unavailable ones when False.
@@ -336,13 +374,13 @@ export function NodeDetail({ ctx, node, vms, vmis }: { ctx: string; node: Node; 
           </table>
         </Card>
 
-        <Card title="Labels" full extra={hiddenLabels > 0 && <span className="muted sub">{hiddenLabels} KubeVirt / NFD feature labels summarised above</span>}>
+        <Card title={t('Labels')} full extra={hiddenLabels > 0 && <span className="muted sub">{t('{n} KubeVirt / NFD feature labels summarised above', { n: hiddenLabels })}</span>}>
           <span className="chips">{plainLabels.map(([k, v]) => <span key={k} className="chip mono">{k}{v ? `=${v}` : ''}</span>)}</span>
         </Card>
 
-        <Card title="Events" full>
+        <Card title={t('Events')} full>
           <table className="mini">
-            <thead><tr><th>Type</th><th>Reason</th><th>Message</th><th className="col-num">Count</th><th>Last seen</th></tr></thead>
+            <thead><tr><th>{t('Type')}</th><th>{t('Reason')}</th><th>{t('Message')}</th><th className="col-num">{t('Count')}</th><th>{t('Last seen')}</th></tr></thead>
             <tbody>
               {evs.map((e) => (
                 <tr key={e.metadata.uid}>
@@ -353,7 +391,7 @@ export function NodeDetail({ ctx, node, vms, vmis }: { ctx: string; node: Node; 
                   <td className="muted">{age(e.lastTimestamp ?? e.eventTime ?? e.firstTimestamp)}</td>
                 </tr>
               ))}
-              {events.data && !evs.length && <tr><td colSpan={5} className="muted">No recent events.</td></tr>}
+              {events.data && !evs.length && <tr><td colSpan={5} className="muted">{t('No recent events.')}</td></tr>}
               {events.error && <tr><td colSpan={5} className="err">{(events.error as Error).message}</td></tr>}
             </tbody>
           </table>

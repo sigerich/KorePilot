@@ -3,8 +3,13 @@ import { useState } from 'react';
 import { IconChevron } from './Icons';
 import { TermKind, VmActions } from './actions';
 import { k8s } from './k8s';
+import { IconCamera } from './Icons';
+import { SnapshotTable, VMSnap } from './Snapshots';
 import { Card, KV, Usage } from './ui';
+import { MetricsCard } from './Metrics';
+import { q } from './prom';
 import { age, bytes, Condition, fmtBytes, RUN_STRATEGY_HELP, runStrategy, sizing, tone, vcpus, VM, VMI } from './vm';
+import { t } from './i18n';
 
 
 type GuestInfo = {
@@ -42,10 +47,14 @@ const condTone = (c: Condition) => {
 };
 
 
-export function VmDetail({ ctx, vm, vmi, onBack, onTerm, onYaml, onError }: {
+export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, onBack, onTerm, onYaml, onError }: {
   ctx: string;
   vm: VM;
   vmi?: VMI;
+  vms: VM[];
+  snaps?: VMSnap[];
+  snapVersion?: string;
+  onSnapshot?: () => void;
   onBack: () => void;
   onTerm: (k: TermKind) => void;
   onYaml: () => void;
@@ -107,10 +116,10 @@ export function VmDetail({ ctx, vm, vmi, onBack, onTerm, onYaml, onError }: {
     const bus = d[kind]?.bus;
     const src = v.dataVolume ? ['DataVolume', v.dataVolume.name]
       : v.persistentVolumeClaim ? ['PVC', v.persistentVolumeClaim.claimName]
-      : v.containerDisk ? ['Container disk', v.containerDisk.image]
+      : v.containerDisk ? [t('Container disk'), v.containerDisk.image]
       : v.cloudInitNoCloud ? ['cloud-init', 'NoCloud']
       : v.cloudInitConfigDrive ? ['cloud-init', 'ConfigDrive']
-      : v.emptyDisk ? ['Empty disk', v.emptyDisk.capacity]
+      : v.emptyDisk ? [t('Empty disk'), v.emptyDisk.capacity]
       : v.secret ? ['Secret', v.secret.secretName]
       : v.configMap ? ['ConfigMap', v.configMap.name]
       : ['—', ''];
@@ -149,94 +158,94 @@ export function VmDetail({ ctx, vm, vmi, onBack, onTerm, onYaml, onError }: {
     <div className="browser">
       <div className="browser-head">
         <div className="page-title">
-          <button className="crumb" onClick={onBack}>Virtual machines</button>
+          <button className="crumb" onClick={onBack}>{t('Virtual machines')}</button>
           <IconChevron className="crumb-sep" />
           <h1>{name}</h1>
           <span className={`pill ${tone(st)}`}>{st}</span>
-          {(vmi?.status as any)?.fsFreezeStatus === 'frozen' && <span className="pill warn">Filesystems frozen</span>}
+          {(vmi?.status as any)?.fsFreezeStatus === 'frozen' && <span className="pill warn">{t('Filesystems frozen')}</span>}
         </div>
         <div className="toolbar">
-          <VmActions ctx={ctx} vm={vm} vmi={vmi} onTerm={onTerm} onYaml={onYaml} onError={onError} onDeleted={onBack} />
+          <VmActions ctx={ctx} vm={vm} vmi={vmi} onTerm={onTerm} onYaml={onYaml} onError={onError} onDeleted={onBack} onSnapshot={onSnapshot} />
         </div>
       </div>
 
       <div className="detail">
-        <Card title="Overview">
+        <Card title={t('Overview')}>
           <KV rows={[
-            ['Status', <span className={`pill ${tone(st)}`}>{st}</span>],
-            ['Ready', vm.status?.ready ? 'Yes' : 'No'],
-            ['Run strategy', rs && <span>{rs}{RUN_STRATEGY_HELP[rs] && <span className="muted"> · {RUN_STRATEGY_HELP[rs]}</span>}</span>],
-            ['Node', vmi?.status?.nodeName && <a className="link" href={`#/node/${encodeURIComponent(vmi.status.nodeName)}`}>{vmi.status.nodeName}</a>],
-            ['Running for', runningSince && <span title={runningSince}>{age(runningSince)}</span>],
-            ['Created', <span title={vm.metadata.creationTimestamp}>{age(vm.metadata.creationTimestamp)} ago</span>],
-            ['Eviction', tpl.evictionStrategy],
-            ['Shutdown grace', tpl.terminationGracePeriodSeconds !== undefined ? `${tpl.terminationGracePeriodSeconds}s` : undefined],
-            ['Live migration', migr && (
+            [t('Status'), <span className={`pill ${tone(st)}`}>{st}</span>],
+            [t('Ready'), vm.status?.ready ? t('Yes') : t('No')],
+            [t('Run strategy'), rs && <span>{rs}{RUN_STRATEGY_HELP[rs] && <span className="muted"> · {t(RUN_STRATEGY_HELP[rs])}</span>}</span>],
+            [t('Node'), vmi?.status?.nodeName && <a className="link" href={`#/node/${encodeURIComponent(vmi.status.nodeName)}`}>{vmi.status.nodeName}</a>],
+            [t('Running for'), runningSince && <span title={runningSince}>{age(runningSince)}</span>],
+            [t('Created'), <span title={vm.metadata.creationTimestamp}>{t('{age} ago', { age: age(vm.metadata.creationTimestamp) })}</span>],
+            [t('Eviction'), tpl.evictionStrategy],
+            [t('Shutdown grace'), tpl.terminationGracePeriodSeconds !== undefined ? `${tpl.terminationGracePeriodSeconds}s` : undefined],
+            [t('Live migration'), migr && (
               <span>
-                <span className={`pill ${migr.status === 'True' ? 'live' : 'warn'}`}>{migr.status === 'True' ? 'Possible' : 'Not possible'}</span>
+                <span className={`pill ${migr.status === 'True' ? 'live' : 'warn'}`}>{migr.status === 'True' ? t('Possible') : t('Not possible')}</span>
                 {migr.message && <span className="muted sub"> {migr.message}</span>}
               </span>
             )],
-            ['Labels', labels.length ? <span className="chips">{labels.map(([k, v]) => <span key={k} className="chip mono">{k}={v}</span>)}</span> : undefined],
+            [t('Labels'), labels.length ? <span className="chips">{labels.map(([k, v]) => <span key={k} className="chip mono">{k}={v}</span>)}</span> : undefined],
           ]} />
         </Card>
 
-        <Card title="Compute">
+        <Card title={t('Compute')}>
           <KV rows={[
             ['vCPU', size.cpu !== undefined && (
-              <span>{size.cpu}{topo && <span className="muted"> · {topo.sockets ?? 1} socket × {topo.cores ?? 1} core × {topo.threads ?? 1} thread</span>}</span>
+              <span>{size.cpu}{topo && <span className="muted"> · {t('{s} socket × {c} core × {th} thread', { s: topo.sockets ?? 1, c: topo.cores ?? 1, th: topo.threads ?? 1 })}</span>}</span>
             )],
-            ['CPU model', dom.cpu?.model],
-            ['Memory', size.mem],
-            ['Overhead', fmtBytes(bytes(vmi?.status?.memory?.memoryOverhead))],
-            ['Instance type', vm.spec?.instancetype?.name],
-            ['Preference', vm.spec?.preference?.name],
-            ['Architecture', tpl.architecture],
-            ['Machine', vmi?.status?.machine?.type ?? dom.machine?.type],
-            ['Firmware', fw],
-            ['QoS class', vmi?.status?.qosClass],
-            ['Launcher', vmi?.status?.launcherContainerImageVersion && <span className="mono">{vmi.status.launcherContainerImageVersion.split('/').pop()}</span>],
+            [t('CPU model'), dom.cpu?.model],
+            [t('Memory'), size.mem],
+            [t('Overhead'), fmtBytes(bytes(vmi?.status?.memory?.memoryOverhead))],
+            [t('Instance type'), vm.spec?.instancetype?.name],
+            [t('Preference'), vm.spec?.preference?.name],
+            [t('Architecture'), tpl.architecture],
+            [t('Machine'), vmi?.status?.machine?.type ?? dom.machine?.type],
+            [t('Firmware'), fw],
+            [t('QoS class'), vmi?.status?.qosClass],
+            [t('Launcher'), vmi?.status?.launcherContainerImageVersion && <span className="mono">{vmi.status.launcherContainerImageVersion.split('/').pop()}</span>],
           ]} />
-          {vcpus(topo) === undefined && size.cpu === undefined && <p className="muted">No CPU sizing in the spec.</p>}
+          {vcpus(topo) === undefined && size.cpu === undefined && <p className="muted">{t('No CPU sizing in the spec.')}</p>}
         </Card>
 
         <Card
-          title="Guest OS"
-          extra={<span className={`pill ${agent ? 'live' : running ? 'warn' : 'idle'}`}>{agent ? 'Guest agent connected' : running ? 'No guest agent' : 'VM not running'}</span>}
+          title={t('Guest OS')}
+          extra={<span className={`pill ${agent ? 'live' : running ? 'warn' : 'idle'}`}>{agent ? t('Guest agent connected') : running ? t('No guest agent') : t('VM not running')}</span>}
         >
           {!running ? (
-            <p className="muted">Start the VM to see what runs inside it.</p>
+            <p className="muted">{t('Start the VM to see what runs inside it.')}</p>
           ) : !agent ? (
             <p className="muted">
-              The QEMU guest agent isn't connected. Install and start <code>qemu-guest-agent</code> in the guest
-              to see its OS, hostname, users and filesystems here.
-              {vmi?.status?.guestOSInfo?.prettyName && <> Last known OS: {vmi.status.guestOSInfo.prettyName}.</>}
+              {t("The QEMU guest agent isn't connected. Install and start")} <code>qemu-guest-agent</code>{' '}
+              {t('in the guest to see its OS, hostname, users and filesystems here.')}
+              {vmi?.status?.guestOSInfo?.prettyName && <> {t('Last known OS: {os}.', { os: vmi.status.guestOSInfo.prettyName })}</>}
             </p>
           ) : guest.error ? (
             <p className="err">{(guest.error as Error).message}</p>
           ) : (
             <>
               <KV rows={[
-                ['Hostname', guest.data?.hostname],
+                [t('Hostname'), guest.data?.hostname],
                 ['OS', guest.data?.os?.prettyName ?? vmi?.status?.guestOSInfo?.prettyName],
-                ['Kernel', guest.data?.os?.kernelRelease && <span className="mono">{guest.data.os.kernelRelease}</span>],
-                ['Architecture', guest.data?.os?.machine],
-                ['Time zone', guest.data?.timezone?.split(',')[0]],
-                ['Agent version', guest.data?.guestAgentVersion],
-                ['FS freeze', guest.data?.fsFreezeStatus],
-                ['Logged in', users.data && (users.data.items?.length
+                [t('Kernel'), guest.data?.os?.kernelRelease && <span className="mono">{guest.data.os.kernelRelease}</span>],
+                [t('Architecture'), guest.data?.os?.machine],
+                [t('Time zone'), guest.data?.timezone?.split(',')[0]],
+                [t('Agent version'), guest.data?.guestAgentVersion],
+                [t('FS freeze'), guest.data?.fsFreezeStatus],
+                [t('Logged in'), users.data && (users.data.items?.length
                   ? <span className="chips">{users.data.items.map((u, i) => (
                       <span key={i} className="chip" title={u.loginTime ? new Date(u.loginTime * 1000).toLocaleString() : undefined}>{u.userName}</span>
                     ))}</span>
-                  : <span className="muted">nobody</span>)],
+                  : <span className="muted">{t('nobody')}</span>)],
               ]} />
               {fs.length > 0 && (
                 <table className="mini">
-                  <thead><tr><th>Mount</th><th>Device</th><th>Type</th><th>Usage</th></tr></thead>
+                  <thead><tr><th>{t('Mount')}</th><th>{t('Device')}</th><th>{t('Type')}</th><th>{t('Usage')}</th></tr></thead>
                   <tbody>
                     {fs.map((f) => (
                       <tr key={f.dev}>
-                        <td className="mono">{f.mount ?? <span className="muted" title="Only seen under kubelet/pod mount paths">pod mounts only</span>}</td>
+                        <td className="mono">{f.mount ?? <span className="muted" title={t('Only seen under kubelet/pod mount paths')}>{t('pod mounts only')}</span>}</td>
                         <td className="mono muted">{f.dev}</td>
                         <td className="muted">{f.type}</td>
                         <td><Usage used={f.used} total={f.total} /></td>
@@ -250,18 +259,20 @@ export function VmDetail({ ctx, vm, vmi, onBack, onTerm, onYaml, onError }: {
         </Card>
 
         <Card
-          title="Network"
+          title={t('Network')}
           extra={extra.length > 0 && (
             <button className="linkish" onClick={() => setAllIfaces(!allIfaces)}>
-              {allIfaces ? 'Hide' : 'Show'} {extra.length} guest-only interface{extra.length === 1 ? '' : 's'}
+              {t(allIfaces
+                ? extra.length === 1 ? 'Hide {n} guest-only interface' : 'Hide {n} guest-only interfaces'
+                : extra.length === 1 ? 'Show {n} guest-only interface' : 'Show {n} guest-only interfaces', { n: extra.length })}
             </button>
           )}
         >
           {!ifaces.length ? (
-            <KV rows={(tpl.networks ?? []).map((n: any) => [n.name, n.pod ? 'pod network' : n.multus ? `multus · ${n.multus.networkName}` : '—'])} />
+            <KV rows={(tpl.networks ?? []).map((n: any) => [n.name, n.pod ? t('pod network') : n.multus ? `multus · ${n.multus.networkName}` : '—'])} />
           ) : (
             <table className="mini">
-              <thead><tr><th>Name</th><th>Guest NIC</th><th>IP addresses</th><th>MAC</th><th>Link</th></tr></thead>
+              <thead><tr><th>{t('Name')}</th><th>{t('Guest NIC')}</th><th>{t('IP addresses')}</th><th>MAC</th><th>{t('Link')}</th></tr></thead>
               <tbody>
                 {[...declared, ...(allIfaces ? extra : [])].map((i, k) => (
                   <tr key={k}>
@@ -277,9 +288,43 @@ export function VmDetail({ ctx, vm, vmi, onBack, onTerm, onYaml, onError }: {
           )}
         </Card>
 
-        <Card title="Disks" full>
+        <MetricsCard
+          ctx={ctx}
+          panels={(() => {
+            const sel = `namespace=${q(ns)},name=${q(name)}`;
+            return [
+              {
+                title: t('CPU'), unit: 'cores' as const,
+                series: [{ name: t('Used'), expr: `sum(rate(kubevirt_vmi_cpu_usage_seconds_total{${sel}}[$__rate]))` }],
+                ref: { label: 'vCPU', value: typeof size.cpu === 'number' ? size.cpu : undefined },
+              },
+              {
+                // used = what the guest can use minus what it reports free/reclaimable
+                title: t('Memory in the guest'), unit: 'bytes' as const,
+                series: [{ name: t('Used'), expr: `sum(kubevirt_vmi_memory_available_bytes{${sel}} - kubevirt_vmi_memory_usable_bytes{${sel}})` }],
+                ref: { label: t('Total'), value: bytes(vmi?.status?.memory?.guestCurrent) ?? bytes(dom.memory?.guest) },
+              },
+              {
+                title: t('Network'), unit: 'Bps' as const,
+                series: [
+                  { name: t('Received'), expr: `sum(rate(kubevirt_vmi_network_receive_bytes_total{${sel}}[$__rate]))` },
+                  { name: t('Sent'), expr: `sum(rate(kubevirt_vmi_network_transmit_bytes_total{${sel}}[$__rate]))` },
+                ],
+              },
+              {
+                title: t('Disk I/O'), unit: 'Bps' as const,
+                series: [
+                  { name: t('Read'), expr: `sum(rate(kubevirt_vmi_storage_read_traffic_bytes_total{${sel},drive!="cloudinit"}[$__rate]))` },
+                  { name: t('Written'), expr: `sum(rate(kubevirt_vmi_storage_write_traffic_bytes_total{${sel},drive!="cloudinit"}[$__rate]))` },
+                ],
+              },
+            ];
+          })()}
+        />
+
+        <Card title={t('Disks')} full>
           <table className="mini">
-            <thead><tr><th>Name</th><th>Type</th><th>Target</th><th>Boot</th><th>Source</th><th className="col-num">Size</th><th>Mode</th><th>Snapshot</th></tr></thead>
+            <thead><tr><th>{t('Name')}</th><th>{t('Type')}</th><th>{t('Target')}</th><th>{t('Boot')}</th><th>{t('Source')}</th><th className="col-num">{t('Size')}</th><th>{t('Mode')}</th><th>{t('Snapshot')}</th></tr></thead>
             <tbody>
               {disks.map((d: any) => (
                 <tr key={d.name}>
@@ -290,17 +335,39 @@ export function VmDetail({ ctx, vm, vmi, onBack, onTerm, onYaml, onError }: {
                   <td><span className="muted">{d.src[0]}</span> <span className="mono">{d.src[1]}</span></td>
                   <td className="col-num">{d.size}</td>
                   <td className="muted">{d.mode}</td>
-                  <td title={d.snap?.reason}>{d.snap ? (d.snap.enabled ? 'yes' : <span className="muted">no</span>) : ''}</td>
+                  <td title={d.snap?.reason}>{d.snap ? (d.snap.enabled ? t('yes') : <span className="muted">{t('no')}</span>) : ''}</td>
                 </tr>
               ))}
-              {!disks.length && <tr><td colSpan={8} className="muted">No disks.</td></tr>}
+              {!disks.length && <tr><td colSpan={8} className="muted">{t('No disks.')}</td></tr>}
             </tbody>
           </table>
         </Card>
 
-        <Card title="Conditions" full>
+        {snapVersion && (
+          <Card
+            title={t('Snapshots')}
+            full
+            extra={onSnapshot && <button className="btn btn-sm" onClick={onSnapshot}><IconCamera /> {t('Take snapshot')}</button>}
+          >
+            {snaps ? (
+              <SnapshotTable
+                ctx={ctx}
+                ns={ns}
+                version={snapVersion}
+                snaps={snaps.filter((s) => s.spec?.source.name === name)}
+                vms={vms}
+                vmis={vmi ? [vmi] : []}
+                onError={onError}
+              />
+            ) : (
+              <p className="muted">{t('Loading…')}</p>
+            )}
+          </Card>
+        )}
+
+        <Card title={t('Conditions')} full>
           <table className="mini">
-            <thead><tr><th>Type</th><th>Status</th><th>Reason</th><th>Message</th><th>Changed</th></tr></thead>
+            <thead><tr><th>{t('Type')}</th><th>{t('Status')}</th><th>{t('Reason')}</th><th>{t('Message')}</th><th>{t('Changed')}</th></tr></thead>
             <tbody>
               {conds.map((c) => (
                 <tr key={c.type}>
@@ -311,14 +378,14 @@ export function VmDetail({ ctx, vm, vmi, onBack, onTerm, onYaml, onError }: {
                   <td className="muted">{age(c.lastTransitionTime ?? c.lastProbeTime)}</td>
                 </tr>
               ))}
-              {!conds.length && <tr><td colSpan={5} className="muted">No conditions reported.</td></tr>}
+              {!conds.length && <tr><td colSpan={5} className="muted">{t('No conditions reported.')}</td></tr>}
             </tbody>
           </table>
         </Card>
 
-        <Card title="Events" full extra={<span className="muted sub">last hour or so, kept by the cluster</span>}>
+        <Card title={t('Events')} full extra={<span className="muted sub">{t('last hour or so, kept by the cluster')}</span>}>
           <table className="mini">
-            <thead><tr><th>Type</th><th>Reason</th><th>Object</th><th>Message</th><th className="col-num">Count</th><th>Last seen</th></tr></thead>
+            <thead><tr><th>{t('Type')}</th><th>{t('Reason')}</th><th>{t('Object')}</th><th>{t('Message')}</th><th className="col-num">{t('Count')}</th><th>{t('Last seen')}</th></tr></thead>
             <tbody>
               {evs.map((e) => (
                 <tr key={e.metadata.uid}>
@@ -330,7 +397,7 @@ export function VmDetail({ ctx, vm, vmi, onBack, onTerm, onYaml, onError }: {
                   <td className="muted">{age(e.lastTimestamp ?? e.eventTime ?? e.firstTimestamp)}</td>
                 </tr>
               ))}
-              {events.data && !evs.length && <tr><td colSpan={6} className="muted">No recent events.</td></tr>}
+              {events.data && !evs.length && <tr><td colSpan={6} className="muted">{t('No recent events.')}</td></tr>}
               {events.error && <tr><td colSpan={6} className="err">{(events.error as Error).message}</td></tr>}
             </tbody>
           </table>

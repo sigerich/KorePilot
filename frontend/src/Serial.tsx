@@ -4,6 +4,7 @@ import '@xterm/xterm/css/xterm.css';
 import { useEffect, useRef, useState } from 'react';
 import { IconX } from './Icons';
 import { wsUrl } from './k8s';
+import { t } from './i18n';
 
 // Serial console through the proxy: ws .../virtualmachineinstances/{name}/console
 // Same "plain.kubevirt.io" subprotocol as VNC: raw bytes both ways, binary frames.
@@ -58,13 +59,13 @@ export function Serial({ ctx, ns, name, onClose }: { ctx: string; ns: string; na
       <div className="modal">
         <div className="modal-head">
           <h2>{name}</h2>
-          <span className="muted">serial console</span>
-          <span className={`pill ${tone}`}>{state}</span>
+          <span className="muted">{t('serial console')}</span>
+          <span className={`pill ${tone}`}>{t(state)}</span>
           <span className="spacer" />
           {tone === 'down' && (
-            <button className="btn btn-sm" onClick={() => (setState('connecting…'), setAttempt((a) => a + 1))}>Reconnect</button>
+            <button className="btn btn-sm" onClick={() => (setState('connecting…'), setAttempt((a) => a + 1))}>{t('Reconnect')}</button>
           )}
-          <button className="icon-btn" onClick={onClose} aria-label="Close"><IconX /></button>
+          <button className="icon-btn" onClick={onClose} aria-label={t('Close')}><IconX /></button>
         </div>
         <div ref={el} className="term" />
       </div>
