@@ -1,6 +1,9 @@
-# KorePilot
+# KorePilot: a web UI for KubeVirt
 
-A React KubeVirt console with a small Go backend. The backend knows nothing about KubeVirt: it forwards
+KorePilot is an open-source **KubeVirt UI**: a web console to create, run and manage KubeVirt virtual machines
+on Kubernetes, with VNC and serial consoles, snapshots, CDI DataVolumes, GPUs and metrics.
+
+It is a React app with a small Go backend. The backend knows nothing about KubeVirt: it forwards
 `/k8s/{context}/...` to the Kubernetes API server, with either your kubeconfig (on a workstation) or the
 signed-in user's token (in a cluster). It also keeps an optional store of disk images for CDI.
 
@@ -13,7 +16,7 @@ browser ──/api/contexts, /api/login──► Go backend ── kubeconfig mo
 
 English and French UI, light and dark themes (switches at the bottom of the sidebar).
 
-![Virtual machines](docs/screenshots/vms.png)
+![KubeVirt UI: virtual machines list](docs/screenshots/vms.png)
 
 ## Features
 
@@ -43,9 +46,9 @@ English and French UI, light and dark themes (switches at the bottom of the side
 
 | | |
 |---|---|
-| ![VM page](docs/screenshots/vm-detail.png) VM page: overview, compute, guest OS, network, metrics | ![DataVolume events](docs/screenshots/storage-events.png) Storage: a DataVolume's import, with the events of its PVCs and importer pod |
-| ![Wizard](docs/screenshots/wizard.png) New VM wizard | ![Network](docs/screenshots/network.png) Network: topology, NADs, VM interfaces, NetworkPolicies |
-| ![Nodes](docs/screenshots/nodes.png) Nodes: usage and what is allocated to VMs | ![Sizes and profiles](docs/screenshots/instancetypes.png) Sizes & profiles: instancetypes and preferences |
+| ![KubeVirt UI: VM page](docs/screenshots/vm-detail.png) VM page: overview, compute, guest OS, network, metrics | ![KubeVirt UI: DataVolume events](docs/screenshots/storage-events.png) Storage: a DataVolume's import, with the events of its PVCs and importer pod |
+| ![KubeVirt UI: new VM wizard](docs/screenshots/wizard.png) New VM wizard | ![KubeVirt UI: network](docs/screenshots/network.png) Network: topology, NADs, VM interfaces, NetworkPolicies |
+| ![KubeVirt UI: nodes](docs/screenshots/nodes.png) Nodes: usage and what is allocated to VMs | ![KubeVirt UI: sizes and profiles](docs/screenshots/instancetypes.png) Sizes & profiles: instancetypes and preferences |
 
 ## Windows VMs
 
