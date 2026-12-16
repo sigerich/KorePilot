@@ -448,6 +448,10 @@ a:hover .topo-box.vm { stroke: var(--accent); stroke-width: 2; }
 .topo-dot.down { fill: var(--danger); }
 .topo-dot.idle { fill: var(--idle); }
 tr.expand td { background: var(--panel-2); padding: 10px 12px; }
+/* takes the table's width instead of widening it (long event messages wrap) */
+.expand-fit { width: 0; min-width: 100%; overflow-x: auto; }
+.expand-fit .mini td.wrap { overflow-wrap: anywhere; }
+.ev-obj { display: inline-block; max-width: 240px; vertical-align: top; }
 .code.inline { margin: 6px 0 0; padding: 10px 12px; border-radius: 6px; background: var(--panel); border: 1px solid var(--border); }
 
 /* ---------- VM wizard ---------- */
@@ -508,7 +512,8 @@ tr.expand td { background: var(--panel-2); padding: 10px 12px; }
 .dv-progress { margin-top: 4px; }
 .dv-progress .usage-bar { width: 90px; }
 .dv-why { max-width: 360px; margin-top: 3px; font-size: 12px; }
-.dv-src { display: inline-block; max-width: 260px; vertical-align: bottom; }
+.dv-src { display: inline-block; max-width: 200px; vertical-align: bottom; }
+.dv-name { max-width: 260px; }
 .dv-yaml-toggle { margin: 14px 0 0; }
 
 /* ---------- snapshots ---------- */

@@ -39,6 +39,7 @@ export type DV = KObj<
 
 const NAME_RE = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
 const BIND_NOW = 'cdi.kubevirt.io/storage.bind.immediate.requested';
+const ACCESS_SHORT: Record<string, string> = { ReadWriteOnce: 'RWO', ReadWriteMany: 'RWX', ReadOnlyMany: 'ROX', ReadWriteOncePod: 'RWOP' };
 
 const phaseTone = (p?: string) =>
   p === 'Succeeded' ? 'live' : p === 'Failed' ? 'down' : !p || p === 'Pending' || p === 'WaitForFirstConsumer' ? 'idle' : 'warn';
@@ -160,7 +161,7 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
                   <Fragment key={dv.metadata.uid}>
                   <tr className="clickable" onClick={() => setOpen(isOpen ? undefined : dv.metadata.uid)} aria-expanded={isOpen}>
                     <td>
-                      <span className="name"><IconDisk /><span className="truncate">{dv.metadata.name}</span></span>
+                      <span className="name"><IconDisk /><span className="truncate dv-name" title={dv.metadata.name}>{dv.metadata.name}</span></span>
                     </td>
                     <td>
                       <span className={`pill ${phaseTone(st.phase)}`}>{st.phase ?? '—'}</span>
@@ -182,7 +183,7 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
                     </td>
                     <td className="col-num">{req.resources?.requests?.storage}</td>
                     <td className="hide-sm muted">{req.storageClassName ?? t('default')}</td>
-                    <td className="hide-sm muted">{[req.volumeMode ?? 'Filesystem', req.accessModes?.join(',')].filter(Boolean).join(' · ')}</td>
+                    <td className="hide-sm muted" title={req.accessModes?.join(', ')}>{[req.volumeMode ?? 'Filesystem', req.accessModes?.map((m) => ACCESS_SHORT[m] ?? m).join(',')].filter(Boolean).join(' · ')}</td>
                     <td onClick={(e) => e.stopPropagation()}>
                       {users.length
                         ? users.map((v) => <a key={v.metadata.name} className="link" href={`#/vm/${encodeURIComponent(v.metadata.name)}`}>{v.metadata.name} </a>)
@@ -207,7 +208,7 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
                   </tr>
                   {isOpen && (
                     <tr className="expand">
-                      <td colSpan={9}><DvEvents ctx={ctx} ns={ns} dv={dv} /></td>
+                      <td colSpan={9}><div className="expand-fit"><DvEvents ctx={ctx} ns={ns} dv={dv} /></div></td>
                     </tr>
                   )}
                   </Fragment>
@@ -296,7 +297,9 @@ function DvEvents({ ctx, ns, dv }: { ctx: string; ns: string; dv: DV }) {
             <tr key={e.metadata.uid}>
               <td><span className={`pill ${e.type === 'Warning' ? 'warn' : 'idle'}`}>{e.type}</span></td>
               <td>{e.reason}</td>
-              <td className="muted" title={e.involvedObject?.name}>{e.involvedObject?.kind}{e.involvedObject?.name !== name ? ` ${short(e.involvedObject?.name)}` : ''}</td>
+              <td className="muted" title={`${e.involvedObject?.kind} ${e.involvedObject?.name}`}>
+                <span className="truncate ev-obj">{e.involvedObject?.kind}{e.involvedObject?.name !== name ? ` ${short(e.involvedObject?.name)}` : ''}</span>
+              </td>
               <td className="wrap">{e.message}</td>
               <td className="col-num">{e.count}</td>
               <td className="muted">{age(e.lastTimestamp ?? e.eventTime ?? e.firstTimestamp)}</td>

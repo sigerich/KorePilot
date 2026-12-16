@@ -11,23 +11,58 @@ browser ──/api/contexts, /api/login──► Go backend ── kubeconfig mo
         ──/api/images────────────────► image store (PVC) ◄──:8081 /images/{name}── CDI importer pods
 ```
 
-English and French UI (switch at the bottom of the sidebar).
+English and French UI, light and dark themes (switches at the bottom of the sidebar).
+
+![Virtual machines](docs/screenshots/vms.png)
 
 ## Features
 
 - **Virtual machines**: list joined with VMIs (status, node, IP), start / stop / restart / pause / freeze /
   migrate / delete, YAML view with copy, detail page (disks, network, events, snapshots, metrics),
   VNC (noVNC) and serial (xterm.js) consoles.
-- **Create VM wizard**: compute, root disk from S3 / RustFS, from an HTTP URL (KorePilot images by default) or an
-  existing DataVolume (clone it, or use it directly), optional data disk, bridge network with a static IP/MAC
-  (next free ones suggested), cloud-init user. "Clone VM" pre-fills from an existing VM.
-- **Storage**: DataVolumes with import progress and importer errors; create one from S3, HTTP or a clone of
-  another DataVolume.
+- **Create VM wizard**: OS profile and size (KubeVirt preferences and instancetypes) or custom cores / memory,
+  root disk from S3 / RustFS, from an HTTP URL (KorePilot images by default) or an existing DataVolume (clone it,
+  or use it directly), optional data disk, bridge network with a static IP/MAC (next free ones suggested),
+  cloud-init user. "Clone VM" pre-fills from an existing VM. Windows profiles drop cloud-init and can attach the
+  virtio-win driver CD (see [Windows VMs](#windows-vms)).
+- **Change profile / size** of an existing VM from its page (Compute card), with an optional restart.
+- **Storage**: DataVolumes with import progress and importer errors; click one to see its events and those of
+  everything CDI makes for it (PVC, prime / scratch PVCs, importer and clone pods). Create one from S3, HTTP or a
+  clone of another DataVolume.
 - **Images**: upload disk images into KorePilot itself (no S3 needed) and make DataVolumes from them.
+- **Sizes & profiles**: the cluster's and the namespace's instancetypes and preferences, with the VMs using each.
 - **Snapshots**: take, list, delete; restore in place or into a new VM (fresh MAC, IP, volume names).
 - **Nodes and network**: node capacity and allocation; NetworkAttachmentDefinitions, Services, NetworkPolicies.
 - **Metrics**: CPU, memory, network and disk charts per VM and per node, from the Prometheus Headlamp already uses
   (auto-detected by the `headlamp-prometheus=true` label, read through the API server's service proxy).
+- **About**: KorePilot build, and the cluster's Kubernetes / KubeVirt / CDI versions.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![VM page](docs/screenshots/vm-detail.png) VM page: overview, compute, guest OS, network, metrics | ![DataVolume events](docs/screenshots/storage-events.png) Storage: a DataVolume's import, with the events of its PVCs and importer pod |
+| ![Wizard](docs/screenshots/wizard.png) New VM wizard | ![Network](docs/screenshots/network.png) Network: topology, NADs, VM interfaces, NetworkPolicies |
+| ![Nodes](docs/screenshots/nodes.png) Nodes: usage and what is allocated to VMs | ![Sizes and profiles](docs/screenshots/instancetypes.png) Sizes & profiles: instancetypes and preferences |
+
+## Windows VMs
+
+1. Upload the disk image on the Images page. CDI converts `.vhd`, `.vhdx`, `.vmdk` and `.qcow2` itself; e.g.
+   Microsoft's Windows Server evaluation VHDX works as is.
+2. Wizard: pick a Windows profile **without** `.virtio` (e.g. `windows.2k25`: sata disk, e1000e NIC, which
+   Windows drives out of the box), a root disk at least the image's virtual size, and keep the virtio-win driver
+   CD. There is no cloud-init: set the Administrator password and the IP in the VNC console at first boot.
+3. In Windows, run `virtio-win-guest-tools.exe` from the driver CD (drivers and QEMU guest agent), then make the
+   virtio disk driver start at boot: `sc.exe config viostor start= boot`. If the `viostor` service doesn't exist
+   yet, attach a small virtio disk once so Windows installs it.
+4. VM page, Compute card, **Change…**: switch to the `.virtio` profile and restart. The NIC becomes a new adapter:
+   set the static IP on it again. If Windows stops with `INACCESSIBLE_BOOT_DEVICE`, switch back to the previous
+   profile.
+
+The serial console stays empty on Windows unless EMS is turned on in the guest
+(`bcdedit /ems {current} on`, `bcdedit /emssettings EMSPORT:1 EMSBAUDRATE:115200`); VNC always works.
+Profiles that want a persistent TPM / EFI (Windows 11, Server 2025) need `vmStateStorageClass` in the KubeVirt CR;
+without it the wizard turns the TPM off and uses plain EFI.
 
 ## Run locally (kubeconfig mode)
 
@@ -56,7 +91,7 @@ that token, so each user gets exactly their own RBAC. The pod mounts no service-
 permissions of its own; it only reads the API server CA from the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.1.0      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.7      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -98,7 +133,8 @@ Never route Envoy to port 8081: the image port has no authentication.
 
 ### Image store (no S3 needed)
 
-The Images page uploads disk images (`.img`, `.qcow2`, `.iso`, or `.gz` / `.xz` of one). They are written to the
+The Images page uploads disk images (`.img`, `.qcow2`, `.iso`, `.vhd(x)`, `.vmdk`, or `.gz` / `.xz` of one; CDI
+converts them at import). They are written to the
 PVC (to a temp file first, renamed when complete) and served to CDI at
 `http://korepilot.<namespace>.svc:8081/images/<name>` (Range and HEAD supported). In the DataVolume dialog and
 the VM wizard, the "HTTP(S) URL (KorePilot images)" source starts on these images. Listing needs a valid token;
@@ -113,14 +149,15 @@ user's token).
 | `backend/images.go` | image store: list / upload / delete API and the importer file server |
 | `frontend/src/k8s.ts` | `k8s()` fetch, `useWatchList()` = LIST + streaming WATCH into the React Query cache (410 → relist), 401 → sign-in |
 | `frontend/src/App.tsx` | shell, hash routes, sidebar, context picker (one VM namespace for now), VM table, YAML drawer, auth wrapper |
-| `frontend/src/VmDetail.tsx`, `actions.tsx` | VM page and VM actions |
+| `frontend/src/VmDetail.tsx`, `actions.tsx`, `VmProfile.tsx` | VM page, VM actions, change profile / size |
 | `frontend/src/Wizard.tsx` | create / clone VM |
+| `frontend/src/InstanceTypes.tsx` | instancetypes and preferences |
 | `frontend/src/Storage.tsx`, `Images.tsx`, `images.ts` | DataVolumes, image store |
 | `frontend/src/Snapshots.tsx` | snapshots and restores |
 | `frontend/src/Nodes.tsx`, `Network.tsx` | nodes, network objects |
 | `frontend/src/Metrics.tsx`, `prom.ts` | charts, Prometheus discovery and queries |
 | `frontend/src/Vnc.tsx`, `Serial.tsx` | consoles |
-| `frontend/src/Login.tsx` | token sign-in page |
+| `frontend/src/Login.tsx`, `About.tsx`, `theme.ts` | token sign-in page, About dialog, light / dark theme |
 | `frontend/src/i18n.ts`, `i18n.fr.ts` | translation (English keys, French dictionary) |
 | `Dockerfile`, `deploy/helm/korepilot`, `deploy/envoy` | image (distroless, non-root, ~16 MB), chart, Envoy example |
 
@@ -152,21 +189,20 @@ user's token).
 - Container image built and run (read-only, all capabilities dropped); `helm lint` and a server-side dry run of
   the chart.
 
-**Not verified yet**: KorePilot actually installed in the cluster, a CDI import from the image store (the importer
-pods couldn't reach a workstation), and a VNC / serial session through Envoy (the test accounts had no console
-rights).
+- Installed in the cluster with Helm, behind Envoy: sign-in, a Windows Server VHDX uploaded to the image store
+  and imported by CDI, a DataVolume cloned into a new VM's root disk, a Windows VM booted, VNC through Envoy.
+
+**Not verified yet**: a serial session through Envoy with a guest that writes to it (Linux, or Windows with EMS).
 
 ## Next steps (in order)
 
-1. **Deploy and check in the cluster**: push the image, `make deploy`, add the Envoy route, sign in, then upload
-   an image and import it into a DataVolume end to end; open a VNC and a serial console through Envoy.
-2. **NetworkPolicy for the image port**: allow 8081 only from CDI importer pods (or serve images with basic auth
+1. **NetworkPolicy for the image port**: allow 8081 only from CDI importer pods (or serve images with basic auth
    through the DataVolume's `secretRef`).
-3. **Watch multiplexer** (one WebSocket carrying all watches, Headlamp-style), so pages can add live lists
+2. **Watch multiplexer** (one WebSocket carrying all watches, Headlamp-style), so pages can add live lists
    without the 6-connection limit when there is no HTTP/2 in front.
-4. **RBAC-aware UI**: `SelfSubjectAccessReview` per action, to hide or disable what the signed-in user can't do
+3. **RBAC-aware UI**: `SelfSubjectAccessReview` per action, to hide or disable what the signed-in user can't do
    instead of failing on click.
-5. **Resumable uploads** (chunked, with free space shown) for large images over slow links.
-6. **YAML edit**: an editor with `PUT` and `resourceVersion` (409 → show the conflict); today the YAML is
+4. **Resumable uploads** (chunked, with free space shown) for large images over slow links.
+5. **YAML edit**: an editor with `PUT` and `resourceVersion` (409 → show the conflict); today the YAML is
    read-only.
-7. **Tests and CI**: backend handler tests (login, origin guard, image store), a build check for the frontend.
+6. **Tests and CI**: backend handler tests (login, origin guard, image store), a build check for the frontend.
