@@ -11,7 +11,7 @@ import { ImagesView } from './Images';
 import { AboutDialog, useAbout } from './About';
 import { InstanceType, InstanceTypesView, Preference } from './InstanceTypes';
 import { restoreRes, snapRes, SnapshotsView, TakeSnapshot, useSnapshotApi, VMRestore, VMSnap } from './Snapshots';
-import { sizing, tone, VM, VMI } from './vm';
+import { sizing, tone, VM, VMI, devicesOf, devLabel } from './vm';
 import { TermKind, VmActions } from './actions';
 import { VmDetail } from './VmDetail';
 import { Vnc } from './Vnc';
@@ -362,6 +362,11 @@ function Console() {
                             <IconServer />
                             <span className="truncate">{v.metadata.name}</span>
                           </button>
+                          {devicesOf(v, vmi).map((x) => (
+                            <span key={x.kind + x.resource} className="chip dev-chip" title={`${x.kind === 'gpu' ? 'GPU' : t('Host device')} · ${x.count}× ${x.resource}`}>
+                              {x.kind === 'gpu' ? 'GPU ' : ''}{devLabel(x)}
+                            </span>
+                          ))}
                         </td>
                         <td><span className={`pill ${tone(st)}`}>{st}</span></td>
                         <td className="col-num" title={size.it ? `instancetype ${size.it}` : undefined}>

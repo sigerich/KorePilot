@@ -26,6 +26,8 @@ English and French UI, light and dark themes (switches at the bottom of the side
   cloud-init user. "Clone VM" pre-fills from an existing VM. Windows profiles drop cloud-init and can attach the
   virtio-win driver CD (see [Windows VMs](#windows-vms)).
 - **Change profile / size** of an existing VM from its page (Compute card), with an optional restart.
+- **GPUs and host devices**: shown on the VM list (`GPU L40S`), the VM page, and per node (cards held by VMs out of
+  the node's total).
 - **Storage**: DataVolumes with import progress and importer errors; click one to see its events and those of
   everything CDI makes for it (PVC, prime / scratch PVCs, importer and clone pods). Create one from S3, HTTP or a
   clone of another DataVolume.
@@ -91,7 +93,7 @@ that token, so each user gets exactly their own RBAC. The pod mounts no service-
 permissions of its own; it only reads the API server CA from the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.7      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.8      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page

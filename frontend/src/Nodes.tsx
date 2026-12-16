@@ -5,7 +5,7 @@ import { k8s, KObj } from './k8s';
 import { Card, KV, Usage } from './ui';
 import { MetricsCard } from './Metrics';
 import { q } from './prom';
-import { age, bytes, Condition, cores, fmtBytes, fmtCores, sizing, tone, VM, VMI } from './vm';
+import { age, bytes, Condition, cores, devicesOf, devLabel, fmtBytes, fmtCores, sizing, tone, VM, VMI } from './vm';
 import { t } from './i18n';
 
 export type Node = KObj<
@@ -263,7 +263,17 @@ export function NodeDetail({ ctx, node, vms, vmis }: { ctx: string; node: Node; 
             </tbody>
           </table>
           {accelerators(node).length > 0 && (
-            <KV rows={accelerators(node).map(([k, v]) => [k.split('/')[1], <span>{t('{a} allocatable / {c}', { a: st.allocatable?.[k] ?? 0, c: v })} <span className="muted mono sub">{k}</span></span>])} />
+            <KV rows={accelerators(node).map(([k, v]) => {
+              // allocatable doesn't drop when a VM takes a card: count what the VMs here hold
+              const used = (load?.vms ?? []).reduce((n, { vm, vmi }) => n + devicesOf(vm, vmi).filter((x) => x.resource === k).reduce((a, x) => a + x.count, 0), 0);
+              return [k.split('/')[1], (
+                <span>
+                  {used > 0 && <Usage used={used} total={Number(st.allocatable?.[k] ?? v)} fmt={(n) => (n === undefined ? undefined : String(n))} />}
+                  {used > 0 ? <span className="muted sub">{t('used by VMs')} · </span> : `${t('{a} allocatable / {c}', { a: st.allocatable?.[k] ?? 0, c: v })} `}
+                  <span className="muted mono sub">{k}</span>
+                </span>
+              )];
+            })} />
           )}
         </Card>
 
@@ -307,7 +317,7 @@ export function NodeDetail({ ctx, node, vms, vmis }: { ctx: string; node: Node; 
             <p className="muted">{t('No VMs running here.')}</p>
           ) : (
             <table className="mini">
-              <thead><tr><th>{t('Name')}</th><th>{t('Status')}</th><th className="col-num">vCPU</th><th className="col-num">{t('Memory')}</th><th>IP</th></tr></thead>
+              <thead><tr><th>{t('Name')}</th><th>{t('Status')}</th><th className="col-num">vCPU</th><th className="col-num">{t('Memory')}</th><th>GPU</th><th>IP</th></tr></thead>
               <tbody>
                 {load.vms.map(({ vm, vmi }) => {
                   const s = sizing(vm, vmi);
@@ -318,6 +328,7 @@ export function NodeDetail({ ctx, node, vms, vmis }: { ctx: string; node: Node; 
                       <td><span className={`pill ${tone(ps)}`}>{ps}</span></td>
                       <td className="col-num">{s.cpu}</td>
                       <td className="col-num">{s.mem}</td>
+                      <td>{devicesOf(vm, vmi).map(devLabel).join(', ') || <span className="muted">—</span>}</td>
                       <td className="mono">{vmi.status?.interfaces?.[0]?.ipAddress}</td>
                     </tr>
                   );

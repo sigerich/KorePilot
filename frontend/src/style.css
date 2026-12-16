@@ -338,6 +338,7 @@ table.objects { width: 100%; border-collapse: collapse; }
 
 .chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .chip { padding: 0 7px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 12px; }
+.dev-chip { margin-left: 8px; white-space: nowrap; vertical-align: middle; }
 
 table.mini { width: 100%; border-collapse: collapse; }
 .mini th {

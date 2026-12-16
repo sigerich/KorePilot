@@ -88,6 +88,30 @@ export function sizing(v: VM, vmi?: VMI) {
   return { cpu, mem, it: v.spec?.instancetype?.name };
 }
 
+/** A passed-through device: GPU (spec.domain.devices.gpus) or other host device (hostDevices). */
+export type PassDev = { resource: string; count: number; kind: 'gpu' | 'host'; names: string[] };
+
+/**
+ * GPUs and host devices of a VM, grouped by resource ("nvidia.com/L40S" ×2). Read from the VMI when it runs
+ * (an instancetype's GPUs are expanded there), else from the VM's template.
+ */
+export function devicesOf(v: VM, vmi?: VMI): PassDev[] {
+  const d = (vmi?.spec?.domain ?? v.spec?.template?.spec?.domain)?.devices ?? {};
+  const by = new Map<string, PassDev>();
+  const add = (list: { name: string; deviceName: string }[] | undefined, kind: PassDev['kind']) =>
+    (list ?? []).forEach((g) => {
+      const e = by.get(`${kind}|${g.deviceName}`) ?? { resource: g.deviceName, count: 0, kind, names: [] };
+      e.count++;
+      e.names.push(g.name);
+      by.set(`${kind}|${g.deviceName}`, e);
+    });
+  add(d.gpus, 'gpu');
+  add(d.hostDevices, 'host');
+  return [...by.values()];
+}
+/** "L40S", "2× L40S". */
+export const devLabel = (x: PassDev) => `${x.count > 1 ? `${x.count}× ` : ''}${x.resource.split('/').pop()}`;
+
 export const runStrategy = (v: VM) => v.spec?.runStrategy ?? (v.spec?.running === undefined ? undefined : v.spec.running ? 'Always' : 'Halted');
 
 // What each run strategy means, shown next to it on the detail page.

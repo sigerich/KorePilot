@@ -9,7 +9,7 @@ import { Card, KV, Usage } from './ui';
 import { MetricsCard } from './Metrics';
 import { ChangeProfile } from './VmProfile';
 import { q } from './prom';
-import { age, bytes, Condition, fmtBytes, RUN_STRATEGY_HELP, runStrategy, sizing, tone, vcpus, VM, VMI } from './vm';
+import { age, bytes, Condition, devicesOf, fmtBytes, RUN_STRATEGY_HELP, runStrategy, sizing, tone, vcpus, VM, VMI } from './vm';
 import { t } from './i18n';
 
 
@@ -206,6 +206,10 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
             )],
             [t('CPU model'), dom.cpu?.model],
             [t('Memory'), size.mem],
+            ...devicesOf(vm, vmi).map((x): [string, React.ReactNode] => [
+              x.kind === 'gpu' ? 'GPU' : t('Host device'),
+              <span>{x.count}× <span className="mono">{x.resource}</span> <span className="muted sub">{x.names.join(', ')}</span></span>,
+            ]),
             [t('Overhead'), fmtBytes(bytes(vmi?.status?.memory?.memoryOverhead))],
             [t('Instance type'), vm.spec?.instancetype?.name],
             [t('Preference'), vm.spec?.preference?.name],

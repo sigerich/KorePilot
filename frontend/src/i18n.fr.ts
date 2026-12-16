@@ -681,4 +681,7 @@ export const fr: Record<string, string> = {
   'Apply': 'Appliquer',
   'Change the OS profile or the size': 'Changer le profil d’OS ou la taille',
   'Change…': 'Modifier…',
+  // ---- passed-through devices
+  'Host device': 'Périphérique hôte',
+  'used by VMs': 'utilisé par des VM',
 };
