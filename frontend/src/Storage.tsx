@@ -373,9 +373,9 @@ export function NewDataVolume({ ctx, ns, dvs, vms, onClose, onCreated, initial }
   const [err, setErr] = useState<string>();
   const set = <K extends keyof DvForm>(k: K, v: DvForm[K]) => setF((o) => ({ ...o, [k]: v }));
 
-  const scs = useQuery({ queryKey: ['storageclasses', ctx], queryFn: () => k8s<{ items: KObj[] }>(ctx, '/apis/storage.k8s.io/v1/storageclasses'), retry: false });
-  const secrets = useQuery({ queryKey: ['secrets', ctx, ns], queryFn: () => k8s<{ items: KObj[] }>(ctx, `/api/v1/namespaces/${ns}/secrets`), retry: false });
-  const pvcs = useQuery({ queryKey: ['pvcs', ctx, ns], queryFn: () => k8s<{ items: KObj[] }>(ctx, `/api/v1/namespaces/${ns}/persistentvolumeclaims`), retry: false });
+  const scs = useQuery({ queryKey: ['storageclasses', ctx], queryFn: () => k8s<{ items: KObj[] }>(ctx, '/apis/storage.k8s.io/v1/storageclasses'), retry: false, refetchOnMount: 'always' });
+  const secrets = useQuery({ queryKey: ['secrets', ctx, ns], queryFn: () => k8s<{ items: KObj[] }>(ctx, `/api/v1/namespaces/${ns}/secrets`), retry: false, refetchOnMount: 'always' });
+  const pvcs = useQuery({ queryKey: ['pvcs', ctx, ns], queryFn: () => k8s<{ items: KObj[] }>(ctx, `/api/v1/namespaces/${ns}/persistentvolumeclaims`), retry: false, refetchOnMount: 'always' });
   const defaultSc = scs.data?.items.find((s) => s.metadata.annotations?.['storageclass.kubernetes.io/is-default-class'] === 'true')?.metadata.name;
   const store = useImages();
   const urls = useMemo(() => knownUrls(dvs, vms, ns), [dvs, vms, ns]);

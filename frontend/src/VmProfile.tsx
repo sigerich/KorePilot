@@ -46,7 +46,7 @@ export function ChangeProfile({ ctx, vm, running, onClose, onError }: {
 
   // Same query keys as the wizard: the lists are shared in the cache.
   const list = <T,>(key: string, path: string) =>
-    useQuery({ queryKey: [key, ctx, path], queryFn: () => k8s<{ items: T[] }>(ctx, path).then((l) => l.items ?? []), retry: false });
+    useQuery({ queryKey: [key, ctx, path], queryFn: () => k8s<{ items: T[] }>(ctx, path).then((l) => l.items ?? []), retry: false, refetchOnMount: 'always' });
   const cPrefs = list<Preference>('vmcp', `${IT}/virtualmachineclusterpreferences`);
   const nPrefs = list<Preference>('vmp', `${IT}/namespaces/${ns}/virtualmachinepreferences`);
   const cTypes = list<InstanceType>('vmcf', `${IT}/virtualmachineclusterinstancetypes`);

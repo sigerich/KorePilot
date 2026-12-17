@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { parse, parseAllDocuments, stringify } from 'yaml';
 import { IconX } from './Icons';
-import { k8s, KObj } from './k8s';
+import { k8s, KObj, R, useWatchList } from './k8s';
 import type { NAD } from './Network';
 import type { Node } from './Nodes';
 import { bytes, VM } from './vm';
@@ -435,23 +435,23 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
     queryKey: ['nads', ctx, ns],
     queryFn: () => k8s<{ items: NAD[] }>(ctx, `/apis/k8s.cni.cncf.io/v1/namespaces/${ns}/network-attachment-definitions`),
     retry: false,
+    refetchOnMount: 'always',
   });
   const nads = nadsQ.data?.items ?? [];
   const scs = useQuery({
     queryKey: ['storageclasses', ctx],
     queryFn: () => k8s<{ items: KObj[] }>(ctx, '/apis/storage.k8s.io/v1/storageclasses'),
     retry: false,
+    refetchOnMount: 'always',
   });
   const secrets = useQuery({
     queryKey: ['secrets', ctx, ns],
     queryFn: () => k8s<{ items: KObj[] }>(ctx, `/api/v1/namespaces/${ns}/secrets`),
     retry: false,
+    refetchOnMount: 'always',
   });
-  const dvsQ = useQuery({
-    queryKey: ['dvs', ctx, ns],
-    queryFn: () => k8s<{ items: DV[] }>(ctx, `/apis/cdi.kubevirt.io/v1beta1/namespaces/${ns}/datavolumes`),
-    retry: false,
-  });
+  // Live (LIST + WATCH, shared with the Storage page): a DataVolume created a moment ago shows up here.
+  const dvsQ = useWatchList<DV>(ctx, R.dvs, ns);
   const dvs = dvsQ.data?.items ?? [];
   const selDv = dvs.find((d) => d.metadata.name === f.dv);
   const selDvUsers = selDv ? usersOf(selDv, vms) : [];
@@ -473,11 +473,12 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
     queryKey: ['pvcs', ctx, ns],
     queryFn: () => k8s<{ items: KObj[] }>(ctx, `/api/v1/namespaces/${ns}/persistentvolumeclaims`),
     retry: false,
+    refetchOnMount: 'always',
   });
 
   // Sizes (instancetypes) and OS profiles (preferences): cluster-wide ones plus the namespace's own.
   const listOf = <T,>(key: string, path: string) =>
-    useQuery({ queryKey: [key, ctx, path], queryFn: () => k8s<{ items: T[] }>(ctx, path).then((l) => l.items ?? []), retry: false });
+    useQuery({ queryKey: [key, ctx, path], queryFn: () => k8s<{ items: T[] }>(ctx, path).then((l) => l.items ?? []), retry: false, refetchOnMount: 'always' });
   const IT = '/apis/instancetype.kubevirt.io/v1beta1';
   const cTypes = listOf<InstanceType>('vmcf', `${IT}/virtualmachineclusterinstancetypes`);
   const nTypes = listOf<InstanceType>('vmf', `${IT}/namespaces/${ns}/virtualmachineinstancetypes`);
