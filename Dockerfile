@@ -9,6 +9,8 @@ WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
+# the in-app user guide (Help page)
+COPY docs/user-guide.*.md ../docs/
 # vite writes to ../backend/web/dist
 RUN mkdir -p ../backend/web && npm run build
 

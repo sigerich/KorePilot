@@ -16,6 +16,9 @@ browser ──/api/contexts, /api/login──► Go backend ── kubeconfig mo
 
 English and French UI, light and dark themes (switches at the bottom of the sidebar).
 
+**Using KorePilot**: see the user guide, [in English](docs/user-guide.en.md) or [en français](docs/user-guide.fr.md).
+It is also built into the app: **Help** in the sidebar, or the **?** next to a page's title.
+
 ![KubeVirt UI: virtual machines list](docs/screenshots/vms.png)
 
 ## Features
@@ -96,7 +99,7 @@ that token, so each user gets exactly their own RBAC. The pod mounts no service-
 permissions of its own; it only reads the API server CA from the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.8      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.9      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -164,6 +167,7 @@ user's token).
 | `frontend/src/Vnc.tsx`, `Serial.tsx` | consoles |
 | `frontend/src/Login.tsx`, `About.tsx`, `theme.ts` | token sign-in page, About dialog, light / dark theme |
 | `frontend/src/i18n.ts`, `i18n.fr.ts` | translation (English keys, French dictionary) |
+| `frontend/src/Help.tsx`, `docs/user-guide.{en,fr}.md` | in-app user guide (`#/help/<section>`): the Markdown files, bundled at build time |
 | `Dockerfile`, `deploy/helm/korepilot`, `deploy/envoy` | image (distroless, non-root, ~16 MB), chart, Envoy example |
 
 ## Notes

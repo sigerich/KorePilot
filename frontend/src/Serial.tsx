@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { IconX } from './Icons';
 import { wsUrl } from './k8s';
 import { t } from './i18n';
+import { HelpLink } from './ui';
 
 // Serial console through the proxy: ws .../virtualmachineinstances/{name}/console
 // Same "plain.kubevirt.io" subprotocol as VNC: raw bytes both ways, binary frames.
@@ -62,6 +63,7 @@ export function Serial({ ctx, ns, name, onClose }: { ctx: string; ns: string; na
           <span className="muted">{t('serial console')}</span>
           <span className={`pill ${tone}`}>{t(state)}</span>
           <span className="spacer" />
+          <HelpLink topic="consoles" newTab />
           {tone === 'down' && (
             <button className="btn btn-sm" onClick={() => (setState('connecting…'), setAttempt((a) => a + 1))}>{t('Reconnect')}</button>
           )}

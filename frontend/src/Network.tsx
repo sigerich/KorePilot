@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react';
 import { IconNetwork, IconServer } from './Icons';
 import { KObj } from './k8s';
-import { Card } from './ui';
+import { Card, HelpLink } from './ui';
 import { age, tone, VM, VMI } from './vm';
 import { t } from './i18n';
 
@@ -185,7 +185,7 @@ export function NetworkView({ vms, vmis, nads, svcs, pols, ns }: {
   return (
     <div className="browser">
       <div className="browser-head">
-        <div className="page-title"><h1>{t('Network')}</h1></div>
+        <div className="page-title"><h1>{t('Network')}</h1><HelpLink topic="network" /></div>
       </div>
 
       <div className="detail">

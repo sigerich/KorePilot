@@ -1,0 +1,272 @@
+# KorePilot user guide
+
+KorePilot is a web console for virtual machines that run on Kubernetes with KubeVirt. This guide explains how
+to use each page. It is also built into the app: open **Help** at the bottom of the sidebar, or the **?** next
+to a page's title.
+
+<a id="start"></a>
+## Getting started
+
+### Signing in
+
+When KorePilot runs in the cluster, it first asks for a **Kubernetes token**. Paste the token your administrator
+gave you (the sign-in page shows the command that makes one) and choose **Sign in**.
+
+- You see and do exactly what that token allows: KorePilot has no permissions of its own. If a button fails
+  with `403 Forbidden`, your token is not allowed to do that.
+- The browser keeps you signed in until the token expires or you choose **Sign out** at the bottom of the
+  sidebar.
+
+When KorePilot runs on your own computer, there is no sign-in: it uses your kubeconfig. Pick the cluster in the
+list at the top of the sidebar.
+
+### Finding your way
+
+- The **sidebar** lists the pages: *Virtual machines* and *Snapshots* (workloads), then *Nodes*, *Network*,
+  *Storage*, *Images* and *Sizes & profiles* (infrastructure).
+- At its bottom: the cluster you are on, **Help**, **About** (KorePilot and cluster versions), the light /
+  dark theme and the **EN / FR** language switch.
+- All lists **update live**: there is no refresh button. A VM that starts, a disk that finishes importing,
+  a new event: they appear on their own.
+- Most lists have a **filter** box at the top right.
+- All VMs live in one namespace, set by your administrator.
+
+<a id="vms"></a>
+## Virtual machines
+
+The VM list shows each VM's name, status, vCPUs, memory, the node it runs on, its IP address and its run
+strategy. A chip next to the name shows GPUs or other host devices (e.g. `GPU L40S`). Click a name to open the
+[VM page](#vm).
+
+The buttons at the end of a row act on that VM: **Start** (or **Unpause**), **Console** and **VNC** when it is
+running, and **⋯** for the rest. The same actions are on the VM page.
+
+| Action | What it does |
+|---|---|
+| **Start** | Starts the VM. |
+| **Stop** | Asks the guest to shut down cleanly (like pressing the power button), waits for its grace period, then powers it off. The VM stays off until you start it. |
+| **Force stop** | Powers it off at once, like pulling the plug. Unsaved data in the guest is lost. |
+| **Restart** | Clean shutdown, then a new start. The VM may come back on another node. |
+| **Force restart** | Kills it at once and starts it again. |
+| **Reboot guest** | Asks the operating system inside to reboot. Same node; the VM never stops. |
+| **Pause / Unpause** | Suspends the vCPUs. The VM keeps its memory but stops running and answering on the network until unpaused. |
+| **Freeze / Unfreeze filesystems** | Makes the guest flush and freeze its disks, for a consistent backup. Writes inside the guest wait until you unfreeze (automatic after 5 minutes). Needs the guest agent. |
+| **Migrate** | Moves the running VM to another node without stopping it. Only possible when the VM page shows *Live migration: Possible*. |
+| **Take snapshot** | See [Snapshots](#snapshots). |
+| **View YAML** | Shows the VM's Kubernetes definition, with a copy button. |
+| **Delete VM** | Removes the VM and the disks it created. Disks you attached with *Use it directly* are kept. Cannot be undone. |
+
+Actions that stop or remove something ask for confirmation first. A greyed-out action shows why when you hover
+over it.
+
+### Run strategy
+
+The run strategy says what Kubernetes does when the VM stops:
+
+- **Always**: always running; restarted if it stops or crashes.
+- **RerunOnFailure**: restarted only if it fails; a clean shutdown from inside the guest stays stopped.
+- **Once**: runs once and is never restarted.
+- **Manual**: only started and stopped by hand.
+- **Halted**: kept stopped. *Stop* sets this.
+
+<a id="vm"></a>
+## The VM page
+
+Open a VM from the list to see everything about it, in cards:
+
+- **Overview**: status, node, uptime, run strategy, whether **live migration** is possible (and why not),
+  labels.
+- **Compute**: vCPUs and their layout, CPU model, memory, GPUs and host devices, the size (instancetype) and OS
+  profile (preference). **Change…** changes the profile or size: see below.
+- **Guest OS**: OS, kernel, hostname, time zone, logged-in users and filesystems with their usage. Needs the
+  **QEMU guest agent** running in the VM; without it the card says so.
+- **Disks** and **Network**: each disk with its source and size; each network interface with its MAC and IP
+  addresses.
+- **Snapshots** of this VM.
+- **Metrics**: CPU, memory, network and disk charts. Pick the time range in the card. If no Prometheus is found,
+  set it with **change** (`namespace/service:port`).
+- **Events** (the last hour or so, as kept by the cluster) and **Conditions**: the first place to look when a VM
+  does not start.
+
+### Change the profile or size
+
+On the Compute card, **Change…** lets you pick another **OS profile** and **size**. KubeVirt applies the change
+at the next start: tick **Restart now** to shut the guest down cleanly and start it again right away. Settings
+written in the VM itself (not coming from the profile) are listed and stay as they are.
+
+<a id="consoles"></a>
+## Consoles
+
+When a VM is running, two consoles are available, from the list or the VM page:
+
+- **Console**: the **serial** console, a text terminal. Fast and easy to copy from; Linux cloud images use it.
+  Windows shows nothing there unless EMS is turned on in the guest (see [Windows VMs](#windows)).
+- **VNC**: the **graphical** screen, with keyboard and mouse. Works with every OS, including during boot and
+  installation.
+
+VNC has a **Ctrl+Alt+Del** button, since that key combination would go to your own computer. If the serial
+console disconnects, choose **Reconnect**.
+
+Close the console window with **×**; the VM keeps running.
+
+<a id="new-vm"></a>
+## Creating a VM
+
+**New VM** on the VM list opens a wizard in six steps. **Next** stays disabled until the step is valid; red text
+under a field says what is wrong. You can go back to any finished step.
+
+1. **General**
+   - **Start from**: *Copy of …* copies the sizes, image, network and user of an existing VM. Name, MAC and IP are
+     picked fresh.
+   - **OS profile**: the guest OS. It sets the disk bus, network card model, firmware and other tuning. *None*
+     means a Linux VM set up by the wizard (virtio disks and network card, cloud-init).
+   - **Name**: lowercase letters, digits and dashes. The disks are named after it (VM `web1`: disks `web1-root`,
+     `web1-data`).
+   - **Run strategy**, **Eviction strategy** (what happens when its node is drained), **Shutdown grace** (seconds
+     for a clean shutdown before the VM is killed).
+2. **Compute**
+   - **Size**: a predefined size (instancetype), or *Custom* to set **vCPU cores** and **Memory** yourself. The
+     hints show the largest node, so you don't ask for more than one node has.
+   - **CPU model**: *host-passthrough* is the fastest, but the VM can then only move to identical nodes.
+   - **Firmware**, virtual TPM, **GPU count** and **Performance tuning** (dedicated I/O threads and queues).
+3. **Storage**
+   - **Root disk source**, where the system disk comes from:
+     - **HTTP(S) URL (KorePilot images)**: an image uploaded on the [Images](#images) page, or any URL the
+       cluster can reach.
+     - **S3 object (cloud image)**: an image in an S3 bucket, with a secret holding the keys.
+     - **Existing DataVolume**: a disk already on the [Storage](#storage) page. **Clone it (recommended)** gives the
+       VM its own copy and leaves the original reusable. **Use it directly** gives the VM that disk itself: it is
+       not copied, and it is kept when the VM is deleted.
+   - **Root disk size**: at least the image's size. Linux grows its filesystem to fill it at first boot;
+     on Windows, extend `C:` yourself afterwards.
+   - **Storage class** (empty means the cluster default) and an optional **Data disk**, a second empty disk.
+4. **Network**
+   - **Pod network (masquerade)**: the VM sits behind its pod's IP; reachable from inside the cluster through
+     services.
+   - **Bridge** onto a node network: the VM gets its own **MAC** and **IP** on that network, like a physical
+     machine. Choose **Static** to set the IP address, gateway and DNS servers (applied by cloud-init), or **DHCP**.
+     The wizard suggests the next free IP and MAC and warns if another VM already uses them.
+5. **Access** (Linux)
+   - **User**: created at first boot, with passwordless `sudo`.
+   - **Password**: a **hash** (recommended; make one with `mkpasswd -m sha-512`), a **plain** password (stored
+     in the VM's definition, visible to anyone who can read it), or **none** (SSH key only).
+   - **SSH authorized keys**, one per line, and whether SSH accepts passwords.
+   - Windows has no cloud-init: set the Administrator password and the IP in the VNC console at first boot.
+6. **Review**: the Kubernetes objects about to be created, as YAML. You may edit them; changing the form again
+   resets your edits. **Create VM** creates them.
+
+Shortcuts: on the [Storage](#storage) page, the **+** on a DataVolume opens the wizard with that disk as root
+disk; on the [Images](#images) page, an image can be turned into a DataVolume first.
+
+<a id="snapshots"></a>
+## Snapshots
+
+A snapshot saves a VM's disks and settings at a point in time. Take one from a VM's **⋯** menu, from its page,
+or from **Take snapshot** on the Snapshots page. The dialog says how consistent it will be:
+
+- **Offline**: the VM is stopped; fully consistent.
+- **Online, filesystems frozen**: running with the guest agent; the guest's disks are frozen for a moment, so the
+  snapshot is consistent.
+- **Online, crash-consistent**: running without the guest agent; like a power cut. Usually fine, but install the
+  guest agent for better.
+
+Disks that cannot be snapshotted are listed as skipped.
+
+From the Snapshots page, **Restore** a snapshot:
+
+- **in place**: the VM's disks and settings go back to the snapshot. Everything written since is lost. A running
+  VM is stopped first and stays stopped.
+- **into a new VM**: a copy with its own disks and a fresh MAC and IP; the original VM is not touched. Choose
+  whether it starts once restored.
+
+The **Restores** list keeps a history of restore operations; deleting a record there does not undo the restore.
+
+<a id="storage"></a>
+## Storage
+
+The Storage page lists **DataVolumes**: the VM disks. For each one: its source, size, status (with import
+progress), and the VM using it.
+
+- **New DataVolume** creates a disk from an HTTP(S) URL (KorePilot images first), an S3 object, or a clone of
+  another DataVolume. **Import right away** starts the download now; otherwise, on some storage, nothing happens
+  until a VM uses the disk. Leave the size at least the image's virtual size. **Block** volume mode is what VMs
+  normally use; **ReadWriteMany** access is needed for live migration, when the storage supports it.
+- Click a DataVolume to see its **events**, including those of the volumes and importer pods made for it. When an
+  import fails or hangs, the reason is there.
+- The **+** on a row makes a **new VM from this DataVolume** (once imported). **Delete** removes the disk and its data; a disk in use by
+  a VM cannot be deleted.
+
+<a id="images"></a>
+## Images
+
+The Images page keeps disk images inside KorePilot, ready to become VM disks without S3.
+
+- **Upload** an image, or drop it on the page: `.img`, `.qcow2`, `.iso`, `.vhd`, `.vhdx`, `.vmdk`, or a `.gz` /
+  `.xz` of one. Keep the page open until the upload finishes: an interrupted upload starts over.
+- Uploading a name that exists **replaces** it; disks already made from the old one keep their copy.
+- The **+** on a row makes a **new DataVolume from this image**; the wizard's *HTTP(S) URL (KorePilot images)* source
+  offers them too.
+- **Delete** removes the image. Disks already made from it keep their data, but imports still running fail.
+
+Uploading and deleting need the right to create DataVolumes. If the page says the image store is off, ask your
+administrator.
+
+<a id="sizes"></a>
+## Sizes & profiles
+
+Lists what the wizard and *Change…* offer:
+
+- **Sizes** (instancetypes): vCPUs and memory, by series. Filter by series or name.
+- **Preferences** (OS profiles): disk bus, network card model, firmware, and the minimum resources the OS needs.
+
+Click a row to see its full definition and the VMs using it. If both lists are empty, the cluster does not have
+KubeVirt's common instancetypes enabled: the wizard then only offers *Custom*.
+
+<a id="nodes"></a>
+## Nodes
+
+The Nodes page lists the cluster's machines: whether they **can run VMs**, their CPU and memory (capacity, used
+now, and given to VMs), and GPUs held by VMs out of each node's total.
+
+Click a node for its details: resources, the **VMs running on it**, CPU models and features (which decides where
+a VM with a given CPU model can run or migrate), network cards, conditions, taints and events. A *Cordoned*
+node takes no new VMs.
+
+<a id="network"></a>
+## Network
+
+- **Topology**: a diagram of the networks and the VMs attached to them; click a VM to open it.
+- **Networks**: the pod network and the extra networks VMs can be bridged to (NetworkAttachmentDefinitions),
+  with their subnet. **Show CNI config** shows the raw configuration.
+- **VM interfaces**: every VM network card with its network, MAC and IP addresses.
+- **Services** and **Network policies**: how VMs on the pod network are reached, and which traffic is allowed.
+
+<a id="windows"></a>
+## Windows VMs
+
+1. Upload the Windows disk image on the [Images](#images) page (`.vhd`, `.vhdx`, `.vmdk` and `.qcow2` work as
+   they are).
+2. In the wizard, pick a Windows profile **without** `.virtio` (e.g. `windows.2k25`: Windows has drivers for its
+   disk and network card), a root disk at least the image's size, and keep the **virtio-win driver CD**.
+3. Start the VM and open **VNC**: set the Administrator password and the IP address there (there is no
+   cloud-init).
+4. In Windows, run `virtio-win-guest-tools.exe` from the driver CD (drivers and guest agent), then make the
+   virtio disk driver start at boot: `sc.exe config viostor start= boot`.
+5. On the VM page, **Compute → Change…**: switch to the `.virtio` profile, for better speed, and restart. The
+   network card becomes a new adapter: set its static IP again. If Windows stops with
+   `INACCESSIBLE_BOOT_DEVICE`, switch back to the previous profile.
+
+The serial **Console** stays empty unless EMS is on in the guest (`bcdedit /ems {current} on`); VNC always works.
+
+<a id="troubleshooting"></a>
+## Troubleshooting
+
+| What you see | What to check |
+|---|---|
+| A VM stays *Provisioning* or *WaitingForVolumeBinding* | Its disk is still importing: see its progress and events on the [Storage](#storage) page. |
+| A VM stays *Scheduling* / *ErrorUnschedulable* | No node has enough free CPU, memory or GPUs, or the CPU model doesn't match: see the VM's events and the [Nodes](#nodes) page. |
+| An import fails | DataVolume events on the [Storage](#storage) page: wrong URL, missing S3 keys, or a disk smaller than the image. |
+| *Guest OS* card empty, *Freeze* or *Reboot guest* unavailable | Install and start the QEMU guest agent in the VM. |
+| *Migrate* greyed out | The VM page's *Live migration* line says why (often a disk that isn't ReadWriteMany, or *host-passthrough* CPU). |
+| `403 Forbidden` | Your token doesn't allow that action: ask your administrator. |
+| Sent back to the sign-in page | Your token expired: sign in with a new one. |

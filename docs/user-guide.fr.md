@@ -1,0 +1,294 @@
+# Guide d'utilisation de KorePilot
+
+KorePilot est une console web pour les machines virtuelles qui tournent sur Kubernetes avec KubeVirt. Ce guide
+explique comment utiliser chaque page. Il est aussi intégré à l'application : ouvrez **Aide** en bas de la barre
+latérale, ou le **?** à côté du titre d'une page.
+
+<a id="start"></a>
+## Premiers pas
+
+### Connexion
+
+Quand KorePilot tourne dans le cluster, il demande d'abord un **jeton Kubernetes**. Collez le jeton fourni par
+votre administrateur (la page de connexion affiche la commande qui en crée un) et choisissez **Se connecter**.
+
+- Vous voyez et faites exactement ce que ce jeton autorise : KorePilot n'a aucun droit propre. Si un bouton
+  échoue avec `403 Forbidden`, votre jeton n'autorise pas cette action.
+- Le navigateur garde la session jusqu'à l'expiration du jeton ou jusqu'à **Se déconnecter**, en bas de la
+  barre latérale.
+
+Quand KorePilot tourne sur votre propre ordinateur, il n'y a pas de connexion : il utilise votre kubeconfig.
+Choisissez le cluster dans la liste en haut de la barre latérale.
+
+### Se repérer
+
+- La **barre latérale** liste les pages : *Machines virtuelles* et *Instantanés* (charges de travail), puis
+  *Nœuds*, *Réseau*, *Stockage*, *Images* et *Tailles et profils* (infrastructure).
+- En bas : le cluster courant, **Aide**, **À propos** (versions de KorePilot et du cluster), le thème clair /
+  sombre et le choix de langue **EN / FR**.
+- Toutes les listes **se mettent à jour en direct** : il n'y a pas de bouton d'actualisation. Une VM qui
+  démarre, un disque qui finit son import, un nouvel événement : ils apparaissent d'eux-mêmes.
+- La plupart des listes ont un champ de **filtre** en haut à droite.
+- Toutes les VM sont dans un même namespace, fixé par votre administrateur.
+
+<a id="vms"></a>
+## Machines virtuelles
+
+La liste des VM affiche pour chacune son nom, son état, ses vCPU, sa mémoire, le nœud où elle tourne, son
+adresse IP et sa stratégie d'exécution. Une étiquette à côté du nom signale les GPU ou autres périphériques de
+l'hôte (par ex. `GPU L40S`). Cliquez sur un nom pour ouvrir la [page de la VM](#vm).
+
+Les boutons en fin de ligne agissent sur la VM : **Démarrer** (ou **Reprendre**), **Console** et **VNC** quand
+elle tourne, et **⋯** pour le reste. Les mêmes actions sont sur la page de la VM.
+
+| Action | Effet |
+|---|---|
+| **Démarrer** | Démarre la VM. |
+| **Arrêter** | Demande au système invité de s'éteindre proprement (comme un appui sur le bouton d'alimentation), attend son délai de grâce, puis coupe. La VM reste éteinte jusqu'à ce que vous la démarriez. |
+| **Arrêt forcé** | Coupe immédiatement, comme débrancher la prise. Les données non enregistrées dans l'invité sont perdues. |
+| **Redémarrer** | Arrêt propre puis nouveau démarrage. La VM peut revenir sur un autre nœud. |
+| **Redémarrage forcé** | Tue la VM immédiatement et la redémarre. |
+| **Redémarrer l'invité** | Demande au système d'exploitation de redémarrer. Même nœud ; la VM ne s'arrête pas. |
+| **Suspendre / Reprendre** | Suspend les vCPU. La VM garde sa mémoire mais ne tourne plus et ne répond plus sur le réseau jusqu'à la reprise. |
+| **Geler / Dégeler les systèmes de fichiers** | L'invité vide ses caches et gèle ses disques, pour une sauvegarde cohérente. Les écritures dans l'invité attendent le dégel (automatique après 5 minutes). Nécessite l'agent invité. |
+| **Migrer** | Déplace la VM en marche vers un autre nœud sans l'arrêter. Possible seulement si la page de la VM indique *Migration à chaud : Possible*. |
+| **Prendre un instantané** | Voir [Instantanés](#snapshots). |
+| **Voir le YAML** | Affiche la définition Kubernetes de la VM, avec un bouton pour la copier. |
+| **Supprimer la VM** | Supprime la VM et les disques qu'elle a créés. Les disques attachés avec *L'utiliser directement* sont conservés. Irréversible. |
+
+Les actions qui arrêtent ou suppriment demandent une confirmation. Une action grisée indique pourquoi au survol.
+
+### Stratégie d'exécution
+
+La stratégie d'exécution dit ce que fait Kubernetes quand la VM s'arrête :
+
+- **Always** : toujours en marche ; relancée si elle s'arrête ou plante.
+- **RerunOnFailure** : relancée seulement en cas d'échec ; un arrêt propre depuis l'invité la laisse arrêtée.
+- **Once** : tourne une fois, jamais relancée.
+- **Manual** : démarrée et arrêtée seulement à la main.
+- **Halted** : maintenue arrêtée. *Arrêter* met cette valeur.
+
+<a id="vm"></a>
+## La page d'une VM
+
+Ouvrez une VM depuis la liste pour tout voir d'elle, en cartes :
+
+- **Vue d'ensemble** : état, nœud, durée de fonctionnement, stratégie d'exécution, possibilité de **migration à
+  chaud** (et pourquoi si non), labels.
+- **Calcul** : les vCPU et leur répartition, le modèle de CPU, la mémoire, les GPU et périphériques de l'hôte, la
+  taille (instancetype) et le profil d'OS (preference). **Modifier…** change le profil ou la taille : voir
+  ci-dessous.
+- **OS invité** : OS, noyau, nom d'hôte, fuseau horaire, utilisateurs connectés et systèmes de fichiers avec
+  leur occupation. Nécessite l'**agent invité QEMU** dans la VM ; sans lui, la carte le signale.
+- **Disques** et **Réseau** : chaque disque avec sa source et sa taille ; chaque interface réseau avec son
+  adresse MAC et ses adresses IP.
+- Les **Instantanés** de cette VM.
+- **Métriques** : graphiques CPU, mémoire, réseau et disque. Choisissez la période dans la carte. Si aucun
+  Prometheus n'est trouvé, indiquez-le avec **modifier** (`namespace/service:port`).
+- **Événements** (environ la dernière heure, tels que conservés par le cluster) et **Conditions** : le premier
+  endroit où regarder quand une VM ne démarre pas.
+
+### Changer le profil ou la taille
+
+Sur la carte Calcul, **Modifier…** permet de choisir un autre **profil d'OS** et une autre **taille**. KubeVirt
+applique le changement au prochain démarrage : cochez **Redémarrer <nom> maintenant** pour éteindre proprement
+l'invité et le relancer tout de suite. Les réglages écrits dans la VM elle-même (et non issus du profil) sont
+listés et restent inchangés.
+
+<a id="consoles"></a>
+## Consoles
+
+Quand une VM tourne, deux consoles sont disponibles, depuis la liste ou la page de la VM :
+
+- **Console** : la console **série**, un terminal texte. Rapide, et facile à copier ; les images cloud Linux
+  l'utilisent. Windows n'y affiche rien tant qu'EMS n'est pas activé dans l'invité (voir
+  [VM Windows](#windows)).
+- **VNC** : l'écran **graphique**, avec clavier et souris. Fonctionne avec tous les OS, y compris pendant le
+  démarrage et l'installation.
+
+VNC a un bouton **Ctrl+Alt+Del**, car cette combinaison de touches irait à votre propre ordinateur. Si la console
+série se déconnecte, choisissez **Reconnecter**.
+
+Fermez la fenêtre de console avec **×** ; la VM continue de tourner.
+
+<a id="new-vm"></a>
+## Créer une VM
+
+**Nouvelle VM** dans la liste des VM ouvre un assistant en six étapes. **Suivant** reste désactivé tant que
+l'étape n'est pas valide ; un texte rouge sous un champ dit ce qui ne va pas. Vous pouvez revenir à toute étape
+terminée.
+
+1. **Général**
+   - **Partir de** : *Copie de …* reprend les tailles, l'image, le réseau et l'utilisateur d'une VM existante.
+     Le nom, la MAC et l'IP sont choisis à neuf.
+   - **Profil d'OS** : le système invité. Il fixe le bus disque, le modèle de carte réseau, le micrologiciel et
+     d'autres réglages. *Aucun* signifie une VM Linux configurée par l'assistant (disques et carte réseau virtio,
+     cloud-init).
+   - **Nom** : lettres minuscules, chiffres et tirets. Les disques prennent ce nom (VM `web1` : disques `web1-root`, `web1-data`).
+   - **Stratégie d'exécution**, **Stratégie d'éviction** (ce qui se passe quand son nœud est vidé), **Délai
+     d'arrêt** (secondes pour un arrêt propre avant que la VM soit tuée).
+2. **Calcul**
+   - **Taille** : une taille prédéfinie (instancetype), ou *Personnalisée* pour choisir vous-même les **cœurs
+     vCPU** et la **Mémoire**. Les indications donnent le plus gros nœud, pour ne pas demander plus qu'un nœud
+     n'a.
+   - **Modèle de CPU** : *host-passthrough* est le plus rapide, mais la VM ne peut alors migrer que vers des
+     nœuds identiques.
+   - **Micrologiciel**, **TPM virtuel**, **Nombre de GPU** et **Optimisation des performances** (threads et files d'E/S
+     dédiés).
+3. **Stockage**
+   - **Source du disque racine**, d'où vient le disque système :
+     - **URL HTTP(S) (images KorePilot)** : une image envoyée sur la page [Images](#images), ou toute URL que le
+       cluster peut joindre.
+     - **Objet S3 (image cloud)** : une image dans un bucket S3, avec un secret contenant les clés.
+     - **DataVolume existant** : un disque déjà présent sur la page [Stockage](#storage). **Le cloner
+       (recommandé)** donne à la VM sa propre copie et laisse l'original réutilisable. **L'utiliser directement**
+       donne à la VM ce disque lui-même : il n'est pas copié, et il est conservé quand la VM est supprimée.
+   - **Taille du disque racine** : au moins la taille de l'image. Linux agrandit son système de fichiers à cette
+     taille au premier démarrage ; sous Windows, étendez `C:` vous-même ensuite.
+   - **Classe de stockage** (vide : celle par défaut du cluster) et un **Disque de données** optionnel, un
+     second disque vide.
+4. **Réseau**
+   - **Réseau de pods (masquerade)** : la VM est derrière l'IP de son pod ; joignable depuis le cluster via des
+     services.
+   - **Pont** sur un réseau des nœuds : la VM a sa propre **MAC** et sa propre **IP** sur ce réseau, comme une
+     machine physique. Choisissez **Statique** pour fixer l'adresse IP, la passerelle et les serveurs DNS
+     (appliqués par cloud-init), ou **DHCP / défaut de l’invité**. L'assistant propose la prochaine IP et MAC libres et prévient si
+     une autre VM les utilise déjà.
+5. **Accès** (Linux)
+   - **Utilisateur** : créé au premier démarrage, avec `sudo` sans mot de passe.
+   - **Mot de passe** : un **hash** (recommandé ; à générer avec `mkpasswd -m sha-512`), un mot de passe
+     **en clair** (enregistré dans la définition de la VM, visible par quiconque peut la lire), ou **aucun**
+     (clé SSH seulement).
+   - **Clés SSH autorisées**, une par ligne, et si SSH accepte les mots de passe.
+   - Windows n'a pas de cloud-init : définissez le mot de passe Administrateur et l'IP dans la console VNC au
+     premier démarrage.
+6. **Vérification** : les objets Kubernetes qui vont être créés, en YAML. Vous pouvez les modifier ; toucher de
+   nouveau au formulaire annule vos modifications. **Créer la VM** les crée.
+
+Raccourcis : sur la page [Stockage](#storage), le **+** d'un DataVolume ouvre l'assistant avec ce disque comme
+disque racine ; sur la page [Images](#images), une image peut d'abord devenir un DataVolume.
+
+<a id="snapshots"></a>
+## Instantanés
+
+Un instantané enregistre les disques et les réglages d'une VM à un instant donné. Prenez-en un depuis le menu
+**⋯** d'une VM, depuis sa page, ou avec **Prendre un instantané** sur la page Instantanés. La fenêtre indique sa
+cohérence :
+
+- **Hors ligne (VM arrêtée)** : la VM est arrêtée ; entièrement cohérent.
+- **En ligne · systèmes de fichiers gelés** : en marche avec l'agent invité ; les disques de l'invité sont gelés
+  un instant, l’instantané est donc cohérent.
+- **En ligne · cohérent après crash** : en marche sans l'agent invité ; comme une coupure de courant.
+  Généralement suffisant, mais installez l'agent invité pour mieux faire.
+
+Les disques qui ne peuvent pas être inclus sont listés comme ignorés.
+
+Depuis la page Instantanés, **Restaurer** un instantané :
+
+- **sur place** : les disques et réglages de la VM reviennent à l'état de l'instantané. Tout ce qui a été écrit
+  depuis est perdu. Une VM en marche est d'abord arrêtée et reste arrêtée.
+- **dans une nouvelle VM** : une copie avec ses propres disques et une nouvelle MAC et IP ; la VM d'origine
+  n'est pas touchée. Choisissez si elle démarre une fois restaurée.
+
+La liste **Restaurations** garde l'historique des restaurations ; y supprimer un enregistrement n'annule pas la
+restauration.
+
+<a id="storage"></a>
+## Stockage
+
+La page Stockage liste les **DataVolumes** : les disques des VM. Pour chacun : sa source, sa taille, son état
+(avec la progression de l'import) et la VM qui l'utilise.
+
+- **Nouveau DataVolume** crée un disque depuis une URL HTTP(S) (images KorePilot en premier), un objet S3, ou un
+  clone d'un autre DataVolume. **Importer immédiatement** lance le téléchargement maintenant ; sinon, sur certains
+  stockages, rien ne se passe tant qu'aucune VM n'utilise le disque. Donnez une taille au moins égale à la taille
+  virtuelle de l'image. Le mode de volume **Block** est celui qu'utilisent normalement les VM ; l'accès
+  **ReadWriteMany** est nécessaire à la migration à chaud, si le stockage le permet.
+- Cliquez sur un DataVolume pour voir ses **événements**, y compris ceux des volumes et des pods d'import créés
+  pour lui. Quand un import échoue ou bloque, la raison est là.
+- Le **+** d'une ligne crée une **nouvelle VM depuis ce DataVolume** (une fois importé). **Supprimer** efface le disque et ses données ; un
+  disque utilisé par une VM ne peut pas être supprimé.
+
+<a id="images"></a>
+## Images
+
+La page Images conserve des images disque dans KorePilot, prêtes à devenir des disques de VM sans S3.
+
+- **Téléversez** une image, ou déposez-la sur la page : `.img`, `.qcow2`, `.iso`, `.vhd`, `.vhdx`, `.vmdk`, ou un
+  `.gz` / `.xz` de l'un d'eux. Gardez la page ouverte jusqu'à la fin de l'envoi : un envoi interrompu repart de
+  zéro.
+- Envoyer un nom qui existe déjà le **remplace** ; les disques déjà créés depuis l'ancienne gardent leur copie.
+- Le **+** d'une ligne crée un **nouveau DataVolume depuis cette image** ; la source *URL HTTP(S) (images KorePilot)*
+  de l'assistant les propose aussi.
+- **Supprimer** efface l'image. Les disques déjà créés depuis elle gardent leurs données, mais les imports en
+  cours échouent.
+
+Envoyer et supprimer nécessitent le droit de créer des DataVolumes. Si la page indique que le dépôt d'images est
+désactivé, adressez-vous à votre administrateur.
+
+<a id="sizes"></a>
+## Tailles et profils
+
+Liste ce que proposent l'assistant et *Modifier…* :
+
+- **Tailles** (instancetypes) : vCPU et mémoire, par série. Filtrez par série ou par nom.
+- **Préférences** (profils d'OS) : bus disque, modèle de carte réseau, firmware, et ressources minimales dont
+  l'OS a besoin.
+
+Cliquez sur une ligne pour voir sa définition complète et les VM qui l'utilisent. Si les deux listes sont vides,
+les instancetypes communs de KubeVirt ne sont pas activés sur le cluster : l'assistant ne propose alors que
+*Personnalisée*.
+
+<a id="nodes"></a>
+## Nœuds
+
+La page Nœuds liste les machines du cluster : si elles **peuvent faire tourner des VM**, leur CPU et leur mémoire
+(capacité, utilisation actuelle, et part donnée aux VM), et les GPU tenus par des VM sur le total de chaque
+nœud.
+
+Cliquez sur un nœud pour ses détails : ressources, **VM qui y tournent**, modèles et fonctions CPU (qui
+déterminent où une VM d'un modèle de CPU donné peut tourner ou migrer), cartes réseau, conditions, taints et
+événements. Un nœud *Cordonné* n'accepte plus de nouvelles VM.
+
+<a id="network"></a>
+## Réseau
+
+- **Topologie** : un schéma des réseaux et des VM qui y sont reliées ; cliquez sur une VM pour l'ouvrir.
+- **Réseaux** : le réseau des pods et les réseaux supplémentaires sur lesquels les VM peuvent être pontées
+  (NetworkAttachmentDefinitions), avec leur sous-réseau. **Afficher la config CNI** montre la configuration
+  brute.
+- **Interfaces des VM** : chaque carte réseau de VM avec son réseau, sa MAC et ses adresses IP.
+- **Services** et **Politiques réseau** : comment joindre les VM sur le réseau des pods, et quel trafic est
+  autorisé.
+
+<a id="windows"></a>
+## VM Windows
+
+1. Envoyez l'image disque Windows sur la page [Images](#images) (`.vhd`, `.vhdx`, `.vmdk` et `.qcow2` sont
+   acceptés tels quels).
+2. Dans l'assistant, choisissez un profil Windows **sans** `.virtio` (par ex. `windows.2k25` : Windows a les
+   pilotes de son disque et de sa carte réseau), un disque racine au moins aussi grand que l'image, et gardez le
+   **CD de pilotes virtio-win**.
+3. Démarrez la VM et ouvrez **VNC** : définissez-y le mot de passe Administrateur et l'adresse IP (il n'y a pas
+   de cloud-init).
+4. Dans Windows, lancez `virtio-win-guest-tools.exe` depuis le CD de pilotes (pilotes et agent invité), puis
+   faites démarrer le pilote de disque virtio au boot : `sc.exe config viostor start= boot`.
+5. Sur la page de la VM, **Calcul → Modifier…** : passez au profil `.virtio`, plus rapide, et redémarrez. La
+   carte réseau devient un nouvel adaptateur : redéfinissez son IP statique. Si Windows s'arrête avec
+   `INACCESSIBLE_BOOT_DEVICE`, revenez au profil précédent.
+
+La **Console** série reste vide tant qu'EMS n'est pas activé dans l'invité (`bcdedit /ems {current} on`) ; VNC
+fonctionne toujours.
+
+<a id="troubleshooting"></a>
+## Dépannage
+
+| Ce que vous voyez | Ce qu'il faut vérifier |
+|---|---|
+| Une VM reste *Provisioning* ou *WaitingForVolumeBinding* | Son disque est encore en import : voyez sa progression et ses événements sur la page [Stockage](#storage). |
+| Une VM reste *Scheduling* / *ErrorUnschedulable* | Aucun nœud n'a assez de CPU, de mémoire ou de GPU libres, ou le modèle de CPU ne correspond pas : voyez les événements de la VM et la page [Nœuds](#nodes). |
+| Un import échoue | Événements du DataVolume sur la page [Stockage](#storage) : mauvaise URL, clés S3 manquantes, ou disque plus petit que l'image. |
+| Carte *OS invité* vide, *Geler* ou *Redémarrer l'invité* indisponibles | Installez et démarrez l'agent invité QEMU dans la VM. |
+| *Migrer* grisé | La ligne *Migration à chaud* de la page de la VM dit pourquoi (souvent un disque qui n'est pas ReadWriteMany, ou un CPU *host-passthrough*). |
+| `403 Forbidden` | Votre jeton n'autorise pas cette action : adressez-vous à votre administrateur. |
+| Renvoyé à la page de connexion | Votre jeton a expiré : connectez-vous avec un nouveau. |

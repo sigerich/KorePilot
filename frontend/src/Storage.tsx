@@ -10,7 +10,7 @@ import { IconDisk, IconPlus, IconSearch, IconTrash, IconX } from './Icons';
 import { k8s, KObj } from './k8s';
 import { t } from './i18n';
 import { Condition, age, bytes, VM } from './vm';
-import { Card, Field } from './ui';
+import { Card, Field, HelpLink } from './ui';
 import { ImageStore, imageUrl, sourceDefaults, storedName, useImages } from './images';
 
 /** Requested size of a DataVolume, in whole GiB (0 when unknown). */
@@ -104,7 +104,7 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
   return (
     <div className="browser">
       <div className="browser-head">
-        <div className="page-title"><h1>{t('Storage')}</h1></div>
+        <div className="page-title"><h1>{t('Storage')}</h1><HelpLink topic="storage" /></div>
         <div className="toolbar">
           <label className="search small">
             <IconSearch />

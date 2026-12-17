@@ -1,7 +1,7 @@
 // Small building blocks shared by the detail pages (Headlamp-style cards).
 import { ReactNode, useState } from 'react';
 import { t } from './i18n';
-import { IconAuto, IconMoon, IconSun } from './Icons';
+import { IconAuto, IconHelp, IconMoon, IconSun } from './Icons';
 import { setTheme, THEMES, useTheme } from './theme';
 import { fmtBytes } from './vm';
 
@@ -96,5 +96,24 @@ export function ThemeSwitch({ light }: { light?: boolean }) {
         );
       })}
     </div>
+  );
+}
+
+/**
+ * The "?" next to a page's title: opens the user guide (Help.tsx) at that page's section.
+ * From a dialog (wizard, console), newTab keeps the dialog and what was typed in it.
+ */
+export function HelpLink({ topic, newTab }: { topic: string; newTab?: boolean }) {
+  return (
+    <a
+      className="help-link"
+      href={newTab ? `${location.pathname}#/help/${topic}` : `#/help/${topic}`}
+      target={newTab ? '_blank' : undefined}
+      rel={newTab ? 'noreferrer' : undefined}
+      title={t('Help for this page')}
+      aria-label={t('Help for this page')}
+    >
+      <IconHelp />
+    </a>
   );
 }

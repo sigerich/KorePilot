@@ -12,7 +12,7 @@ import type { Node } from './Nodes';
 import { bytes, VM } from './vm';
 import { DEFAULT_IMAGE_URL, DEFAULT_S3_SECRET, DV, dvGi, dvSource, DvSourceKind, HttpHint, ImageUrlInput, usersOf } from './Storage';
 import { sourceDefaults, storedName, useImages } from './images';
-import { Field } from './ui';
+import { Field, HelpLink } from './ui';
 import type { InstanceType, Preference } from './InstanceTypes';
 import { t, tOpt } from './i18n';
 
@@ -626,6 +626,7 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
       <div className="wizard" role="dialog" aria-label={t('New virtual machine')}>
         <div className="dialog-head">
           <h2>{t('New virtual machine')}</h2>
+          <HelpLink topic="new-vm" newTab />
           <button className="icon-btn" onClick={onClose} aria-label={t('Close')}><IconX /></button>
         </div>
 

@@ -625,3 +625,35 @@ td.col-actions { white-space: nowrap; }
 .about-body > p { margin: 0 0 6px; }
 .about-body h3 { margin: 16px 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
 .about-body .kv-row { grid-template-columns: 110px 1fr; }
+
+/* ---------- user guide (Help) ---------- */
+.help-link { display: inline-flex; align-self: center; color: var(--muted); border-radius: 50%; padding: 2px; }
+.help-link:hover { color: var(--link); background: var(--panel-2); }
+.side-help { display: block; text-decoration: none; }
+.guide-wrap { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: 210px minmax(0, 1fr); align-items: start; }
+.guide-toc { position: sticky; top: 0; display: flex; flex-direction: column; gap: 1px; padding: 20px 12px 20px 20px; }
+.guide-toc a { padding: 5px 8px; border-radius: 6px; color: var(--fg-2); text-decoration: none; font-size: 13px; }
+.guide-toc a:hover { background: var(--panel-2); color: var(--fg); }
+.guide-toc a.active { background: var(--accent-soft); color: var(--fg); }
+.guide { max-width: 82ch; padding: 4px 28px 48px 8px; line-height: 1.6; font-size: 14px; color: var(--fg-2); }
+.guide h1 { font-size: 22px; margin: 18px 0 8px; color: var(--fg); }
+.guide h2 { font-size: 17px; margin: 32px 0 8px; padding-top: 4px; color: var(--fg); scroll-margin-top: 12px; }
+.guide h3 { font-size: 14.5px; margin: 20px 0 6px; color: var(--fg); }
+.guide p, .guide ul, .guide ol { margin: 0 0 10px; }
+.guide ul, .guide ol { padding-left: 22px; }
+.guide li { margin: 3px 0; }
+.guide li > ul { margin: 4px 0; }
+.guide strong { color: var(--fg); font-weight: 600; }
+.guide a { color: var(--link); text-decoration: none; }
+.guide a:hover { text-decoration: underline; }
+.guide code { padding: 1px 5px; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--border); font-size: 12.5px; }
+.guide table { width: 100%; border-collapse: collapse; margin: 8px 0 14px; font-size: 13px; }
+.guide th, .guide td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+.guide th { color: var(--muted); font-weight: 600; font-size: 12px; }
+.guide td:first-child { white-space: nowrap; }
+@media (max-width: 760px) {
+  .guide-wrap { grid-template-columns: 1fr; }
+  .guide-toc { position: static; flex-direction: row; flex-wrap: wrap; padding: 12px 16px 0; }
+  .guide { padding: 0 16px 40px; }
+  .guide td:first-child { white-space: normal; }
+}

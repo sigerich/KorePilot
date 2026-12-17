@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { IconChevron, IconCpu, IconSearch, IconServer } from './Icons';
 import { k8s, KObj } from './k8s';
-import { Card, KV, Usage } from './ui';
+import { Card, KV, Usage, HelpLink } from './ui';
 import { MetricsCard } from './Metrics';
 import { q } from './prom';
 import { age, bytes, Condition, cores, devicesOf, devLabel, fmtBytes, fmtCores, sizing, tone, VM, VMI } from './vm';
@@ -93,7 +93,7 @@ export function NodesList({ ctx, nodes, vms, vmis }: { ctx: string; nodes?: Node
   return (
     <div className="browser">
       <div className="browser-head">
-        <div className="page-title"><h1>{t('Nodes')}</h1></div>
+        <div className="page-title"><h1>{t('Nodes')}</h1><HelpLink topic="nodes" /></div>
         <div className="toolbar">
           <label className="search small">
             <IconSearch />
@@ -216,6 +216,7 @@ export function NodeDetail({ ctx, node, vms, vmis }: { ctx: string; node: Node; 
           <a className="crumb" href="#/nodes">{t('Nodes')}</a>
           <IconChevron className="crumb-sep" />
           <h1>{name}</h1>
+          <HelpLink topic="nodes" />
           <span className={`pill ${ready ? (node.spec?.unschedulable ? 'warn' : 'live') : 'down'}`}>{nodeStatus(node)}</span>
         </div>
       </div>

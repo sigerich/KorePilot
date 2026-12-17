@@ -652,6 +652,10 @@ export const fr: Record<string, string> = {
   '{c} vCPU · {m} memory, from the instancetype.': '{c} vCPU · {m} de mémoire, selon l’instancetype.',
   // ---- about
   'About': 'À propos',
+  Help: 'Aide',
+  'User guide': 'Guide d’utilisation',
+  Contents: 'Sommaire',
+  'Help for this page': 'Aide pour cette page',
   'About KorePilot': 'À propos de KorePilot',
   'A KubeVirt console: virtual machines, consoles, snapshots, disks and images on Kubernetes.': 'Une console KubeVirt : machines virtuelles, consoles, instantanés, disques et images sur Kubernetes.',
   'Build': 'Build',

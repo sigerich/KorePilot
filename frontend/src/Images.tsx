@@ -8,7 +8,7 @@ import { t } from './i18n';
 import { deleteImage, fmtBytes, IMAGE_NAME_RE, imagesKey, imageUrl, safeImageName, StoredImage, Upload, uploadImage, useImages } from './images';
 import { DV, NewDataVolume } from './Storage';
 import { age, VM } from './vm';
-import { CopyButton, Field } from './ui';
+import { CopyButton, Field, HelpLink } from './ui';
 
 type Pending = { file: File; name: string; exists: boolean };
 
@@ -85,7 +85,7 @@ export function ImagesView({ ctx, ns, dvs, vms }: { ctx: string; ns: string; dvs
       onDrop={(e) => { e.preventDefault(); setDrag(false); if (!off) pick(e.dataTransfer.files[0]); }}
     >
       <div className="browser-head">
-        <div className="page-title"><h1>{t('Images')}</h1></div>
+        <div className="page-title"><h1>{t('Images')}</h1><HelpLink topic="images" /></div>
         <div className="toolbar">
           <label className="search small">
             <IconSearch />

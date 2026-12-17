@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { stringify } from 'yaml';
 import { IconCamera, IconCpu, IconDisk, IconImage, IconLayers, IconMenu, IconNetwork, IconPlus, IconMonitor, IconSearch, IconServer, IconX } from './Icons';
 import { R, useWatchList } from './k8s';
@@ -16,7 +16,10 @@ import { TermKind, VmActions } from './actions';
 import { VmDetail } from './VmDetail';
 import { Vnc } from './Vnc';
 import { Wizard } from './Wizard';
-import { CopyButton, ThemeSwitch } from './ui';
+import { CopyButton, HelpLink, ThemeSwitch } from './ui';
+
+// the user guide (and its Markdown) is its own chunk, loaded on first visit
+const HelpView = lazy(() => import('./Help'));
 import { LANGS, setLang, t, useLang } from './i18n';
 import { AuthInfo, Login } from './Login';
 import { UNAUTHORIZED } from './k8s';
@@ -49,12 +52,12 @@ const restore = (k: string) => localStorage.getItem(`korepilot.${k}`) ?? undefin
 // For now every VM lives in this namespace: no namespace picker.
 const ns = 'korepilot-vms';
 
-// Tiny hash router: #/vm/<name>, #/nodes, #/node/<name>; anything else is the VM list.
-type Route = { view: 'vms' | 'vm' | 'nodes' | 'node' | 'network' | 'storage' | 'images' | 'snapshots' | 'instancetypes' | 'new'; name?: string };
+// Tiny hash router: #/vm/<name>, #/nodes, #/node/<name>, #/help/<section>; anything else is the VM list.
+type Route = { view: 'vms' | 'vm' | 'nodes' | 'node' | 'network' | 'storage' | 'images' | 'snapshots' | 'instancetypes' | 'new' | 'help'; name?: string };
 function parseHash(): Route {
-  const m = location.hash.match(/^#\/(vm|node|nodes|network|storage|images|snapshots|instancetypes|new)(?:\/(.+))?$/);
+  const m = location.hash.match(/^#\/(vm|node|nodes|network|storage|images|snapshots|instancetypes|new|help)(?:\/(.+))?$/);
   if (!m) return { view: 'vms' };
-  if (m[1] === 'new') return { view: 'new', name: m[2] && decodeURIComponent(m[2]) };
+  if (m[1] === 'new' || m[1] === 'help') return { view: m[1], name: m[2] && decodeURIComponent(m[2]) };
   if (m[1] === 'nodes' || m[1] === 'network' || m[1] === 'storage' || m[1] === 'images' || m[1] === 'snapshots' || m[1] === 'instancetypes') return { view: m[1] };
   return m[2] ? { view: m[1] as 'vm' | 'node', name: decodeURIComponent(m[2]) } : { view: 'vms' };
 }
@@ -207,6 +210,7 @@ function Console() {
                 </button>
               </span>
             )}
+            <a className="linkish side-about side-help" href="#/help" onClick={() => setNavOpen(false)}>{t('Help')}</a>
             <button className="linkish side-about" onClick={() => setAboutOpen(true)}>
               {t('About')}{about.data && <span className="mono"> · {about.data.version}</span>}
             </button>
@@ -239,7 +243,11 @@ function Console() {
             <button className="icon-btn" onClick={() => setErr(undefined)} aria-label={t('Dismiss')}><IconX /></button>
           </div>
         )}
-        {route.view === 'snapshots' && ctx ? (
+        {route.view === 'help' ? (
+          <Suspense fallback={<div className="state"><p>{t('Loading…')}</p></div>}>
+            <HelpView topic={route.name} />
+          </Suspense>
+        ) : route.view === 'snapshots' && ctx ? (
           <SnapshotsView
             ctx={ctx}
             ns={ns}
@@ -308,7 +316,8 @@ function Console() {
           <div className="browser-head">
             <div className="page-title">
               <h1>{t('Virtual machines')}</h1>
-                          </div>
+              <HelpLink topic="vms" />
+            </div>
             <div className="toolbar">
               <label className="search small">
                 <IconSearch />

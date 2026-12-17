@@ -10,7 +10,7 @@ import { stringify } from 'yaml';
 import { IconCamera, IconPlus, IconRestore, IconSearch, IconTrash, IconX } from './Icons';
 import { k8s, KObj, Res } from './k8s';
 import { t } from './i18n';
-import { Card, Field } from './ui';
+import { Card, Field, HelpLink } from './ui';
 import { age, Condition, VM, VMI } from './vm';
 import { nextIp, nextMac, nextName, staticAddrs } from './Wizard';
 
@@ -521,7 +521,7 @@ export function SnapshotsView({ ctx, ns, version, missing, snaps, snapsError, re
   return (
     <div className="browser">
       <div className="browser-head">
-        <div className="page-title"><h1>{t('Snapshots')}</h1></div>
+        <div className="page-title"><h1>{t('Snapshots')}</h1><HelpLink topic="snapshots" /></div>
         <div className="toolbar">
           <label className="search small">
             <IconSearch />

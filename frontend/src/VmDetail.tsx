@@ -5,7 +5,7 @@ import { TermKind, VmActions } from './actions';
 import { k8s } from './k8s';
 import { IconCamera } from './Icons';
 import { SnapshotTable, VMSnap } from './Snapshots';
-import { Card, KV, Usage } from './ui';
+import { Card, KV, Usage, HelpLink } from './ui';
 import { MetricsCard } from './Metrics';
 import { ChangeProfile } from './VmProfile';
 import { q } from './prom';
@@ -163,6 +163,7 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
           <button className="crumb" onClick={onBack}>{t('Virtual machines')}</button>
           <IconChevron className="crumb-sep" />
           <h1>{name}</h1>
+          <HelpLink topic="vm" />
           <span className={`pill ${tone(st)}`}>{st}</span>
           {(vmi?.status as any)?.fsFreezeStatus === 'frozen' && <span className="pill warn">{t('Filesystems frozen')}</span>}
         </div>

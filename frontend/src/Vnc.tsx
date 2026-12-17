@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { IconX } from './Icons';
 import { wsUrl } from './k8s';
 import { t } from './i18n';
+import { HelpLink } from './ui';
 
 // VNC through the proxy: ws://localhost/k8s/{ctx}/apis/subresources.kubevirt.io/v1/.../vnc
 // KubeVirt expects the "plain.kubevirt.io" websocket subprotocol (raw RFB bytes).
@@ -29,6 +30,7 @@ export function Vnc({ ctx, ns, name, onClose }: { ctx: string; ns: string; name:
           <span className="muted">VNC</span>
           <span className={`pill ${state === 'connected' ? 'live' : state === 'connecting…' ? 'warn' : 'down'}`}>{t(state)}</span>
           <span className="spacer" />
+          <HelpLink topic="consoles" newTab />
           <button className="btn btn-sm" onClick={() => rfbRef.current?.sendCtrlAltDel()}>Ctrl+Alt+Del</button>
           <button className="icon-btn" onClick={onClose} aria-label={t('Close')}><IconX /></button>
         </div>

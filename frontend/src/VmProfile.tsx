@@ -8,7 +8,7 @@ import { IconX } from './Icons';
 import type { InstanceType, Preference } from './InstanceTypes';
 import { k8s } from './k8s';
 import { t } from './i18n';
-import { Field } from './ui';
+import { Field, HelpLink } from './ui';
 import { VM } from './vm';
 
 const IT = '/apis/instancetype.kubevirt.io/v1beta1';
@@ -103,6 +103,7 @@ export function ChangeProfile({ ctx, vm, running, onClose, onError }: {
       <div className="dialog wide-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="dialog-head">
           <h2>{t('Change profile and size')}</h2>
+          <HelpLink topic="vm" newTab />
           <button className="icon-btn" onClick={onClose} aria-label={t('Close')}><IconX /></button>
         </div>
         <div className="dialog-body">

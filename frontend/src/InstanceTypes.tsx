@@ -8,6 +8,7 @@ import { IconLayers, IconSearch } from './Icons';
 import { KObj } from './k8s';
 import { t } from './i18n';
 import { VM } from './vm';
+import { HelpLink } from './ui';
 
 export type InstanceType = KObj<{
   cpu?: { guest?: number; dedicatedCPUPlacement?: boolean; isolateEmulatorThread?: boolean; numa?: object; realtime?: object };
@@ -147,7 +148,7 @@ export function InstanceTypesView({
   return (
     <div className="browser">
       <div className="browser-head">
-        <div className="page-title"><h1>{t('Sizes & profiles')}</h1></div>
+        <div className="page-title"><h1>{t('Sizes & profiles')}</h1><HelpLink topic="sizes" /></div>
         <div className="toolbar">
           <div className="seg" role="group">
             <button className={kind === 'types' ? 'active' : ''} onClick={() => pick('types')}>
