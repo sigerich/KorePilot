@@ -44,6 +44,7 @@ spec:
           args: ["--session-ttl={{ .Values.sessionTTL }}"]
           env:
             - { name: KOREPILOT_MODE, value: token }
+            - { name: KOREPILOT_VM_NAMESPACE, value: {{ .Values.loginAccount.vmNamespace | quote }} }
             - { name: KOREPILOT_LISTEN, value: "0.0.0.0:8080" }
             # API server CA from the kube-root-ca.crt ConfigMap every namespace has (no token mounted).
             - { name: KOREPILOT_CA_FILE, value: /etc/korepilot/ca/ca.crt }

@@ -85,6 +85,10 @@ make dev-frontend         # terminal 2  -> http://localhost:5173
 make run                  # -> http://127.0.0.1:8080
 ```
 
+The UI shows the VMs of one namespace, `korepilot-vms` by default: `-vm-namespace <ns>` (or
+`KOREPILOT_VM_NAMESPACE`) to change it. To keep your own settings out of git, put them in `local.mk`, which the
+Makefile reads: e.g. `ARGS ?= -vm-namespace my-vms` and `HELM_ARGS ?= --set loginAccount.vmNamespace=my-vms`.
+
 The image store is on by default here too: images go to `~/.local/share/korepilot/images` (or
 `$XDG_DATA_HOME/korepilot/images`; `-images-dir <path>` to change it, `-images-dir off` to disable). Uploading and
 listing work locally, but the cluster's importer pods can't download from `127.0.0.1`, so DataVolume imports from
@@ -99,7 +103,7 @@ that token, so each user gets exactly their own RBAC. The pod mounts no service-
 permissions of its own; it only reads the API server CA from the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.9      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.10      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -114,7 +118,7 @@ Chart values (`deploy/helm/korepilot/values.yaml`):
 |---|---|---|
 | `loginAccount.create` | `true` | creates the `korepilot-user` ServiceAccount to sign in with |
 | `loginAccount.clusterRole` | `""` | empty = scoped roles (read nodes/pods/events/services cluster-wide; manage VMs, DataVolumes, snapshots in `vmNamespace`; Prometheus service proxy). Or bind an existing ClusterRole, e.g. `cluster-admin` |
-| `loginAccount.vmNamespace` | `korepilot-vms` | where the VMs live |
+| `loginAccount.vmNamespace` | `korepilot-vms` | where the VMs live (must exist); the UI shows this namespace |
 | `prometheus.namespace` | `monitoring` | grants `services/proxy` there for the metrics charts |
 | `imageStore.enabled` | `true` | the Images page, its PVC and internal port |
 | `imageStore.persistence.size` | `100Gi` | PVC for uploaded images (kept on `helm uninstall`); `existingClaim` to reuse one |

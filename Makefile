@@ -1,6 +1,9 @@
 # korepilot — React-first KubeVirt UI + minimal Go proxy using your local kubeconfig
 .PHONY: deps dev-backend dev-frontend build run clean image push deploy
 
+# Your own settings (ARGS, HELM_ARGS, e.g. the VM namespace), kept out of git.
+-include local.mk
+
 deps:            ## one-time: Go + npm deps
 	cd backend && go get k8s.io/client-go@latest && go mod tidy
 	cd frontend && npm ci || npm install
@@ -24,7 +27,7 @@ run: build
 	./korepilot $(ARGS)
 
 IMAGE ?= ghcr.io/sigerich/korepilot
-TAG   ?= 0.2.9
+TAG   ?= 0.2.10
 NS    ?= korepilot
 ENGINE ?= $(shell command -v podman || command -v docker)
 

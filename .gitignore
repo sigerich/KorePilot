@@ -3,3 +3,4 @@ backend/web/dist/assets
 /kubeconfig.yaml
 kubeconfig.yaml
 /korepilot
+/local.mk

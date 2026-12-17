@@ -2,7 +2,7 @@
 // CDI's http importer, for clusters without S3.
 import { useQuery } from '@tanstack/react-query';
 import { unauthorized } from './k8s';
-import { DEFAULT_IMAGE_URL, DEFAULT_S3_SECRET, DvSourceKind } from './Storage';
+import { defaultImageUrl, DEFAULT_S3_SECRET, DvSourceKind } from './Storage';
 
 export type StoredImage = { name: string; size: number; modified: string };
 export type ImageStore = { enabled: boolean; baseUrl?: string; maxSize?: number; images: StoredImage[] };
@@ -43,8 +43,8 @@ export const safeImageName = (name: string) =>
   name.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 200);
 
 /** URL and secret to start from when the source changes: http defaults to the KorePilot store. */
-export function sourceDefaults(kind: DvSourceKind | 'dv', store: ImageStore | undefined) {
-  if (kind === 's3') return { url: DEFAULT_IMAGE_URL, secret: DEFAULT_S3_SECRET };
+export function sourceDefaults(kind: DvSourceKind | 'dv', store: ImageStore | undefined, ns: string) {
+  if (kind === 's3') return { url: defaultImageUrl(ns), secret: DEFAULT_S3_SECRET };
   if (kind === 'http') {
     const first = store?.enabled ? store.images[0] : undefined;
     return { url: store?.enabled ? (first ? imageUrl(store, first.name) : store.baseUrl ?? '') : '', secret: '' };

@@ -18,7 +18,8 @@ export const dvGi = (d?: DV) => Math.ceil((bytes((d?.spec?.storage ?? d?.spec?.p
 
 export type DvSourceKind = 's3' | 'http' | 'registry' | 'pvc' | 'blank';
 
-export const DEFAULT_IMAGE_URL = 'http://s3-svc.korepilot-vms.svc:9000/vms/noble-server-cloudimg-amd64.img';
+/** Suggested root image: an Ubuntu cloud image in an S3 service (s3-svc) next to the VMs. */
+export const defaultImageUrl = (ns: string) => `http://s3-svc.${ns}.svc:9000/vms/noble-server-cloudimg-amd64.img`;
 export const DEFAULT_S3_SECRET = 's3-credentials';
 
 /** spec.source of a DataVolume. */
@@ -61,8 +62,8 @@ export const usersOf = (dv: DV, vms: VM[]) =>
   );
 
 /** Image URLs already in use, offered as suggestions. */
-function knownUrls(dvs: DV[], vms: VM[]) {
-  const urls = new Set<string>([DEFAULT_IMAGE_URL]);
+function knownUrls(dvs: DV[], vms: VM[], ns: string) {
+  const urls = new Set<string>([defaultImageUrl(ns)]);
   const add = (src?: Record<string, any>) => src && (src.s3?.url || src.http?.url) && urls.add(src.s3?.url ?? src.http?.url);
   dvs.forEach((d) => add(d.spec?.source));
   vms.forEach((v) => (v.spec?.dataVolumeTemplates ?? []).forEach((d: any) => add(d.spec?.source)));
@@ -354,9 +355,9 @@ export function NewDataVolume({ ctx, ns, dvs, vms, onClose, onCreated, initial }
   initial?: Partial<DvForm>;
 }) {
   const [f, setF] = useState<DvForm>(() => ({
-    name: nameFromUrl(initial?.url ?? DEFAULT_IMAGE_URL),
+    name: nameFromUrl(initial?.url ?? defaultImageUrl(ns)),
     source: 's3',
-    url: DEFAULT_IMAGE_URL,
+    url: defaultImageUrl(ns),
     secret: DEFAULT_S3_SECRET,
     pvc: '',
     sizeGi: 64,
@@ -377,11 +378,11 @@ export function NewDataVolume({ ctx, ns, dvs, vms, onClose, onCreated, initial }
   const pvcs = useQuery({ queryKey: ['pvcs', ctx, ns], queryFn: () => k8s<{ items: KObj[] }>(ctx, `/api/v1/namespaces/${ns}/persistentvolumeclaims`), retry: false });
   const defaultSc = scs.data?.items.find((s) => s.metadata.annotations?.['storageclass.kubernetes.io/is-default-class'] === 'true')?.metadata.name;
   const store = useImages();
-  const urls = useMemo(() => knownUrls(dvs, vms), [dvs, vms]);
+  const urls = useMemo(() => knownUrls(dvs, vms, ns), [dvs, vms, ns]);
   const fromStore = storedName(store.data, f.url);
   // http starts on KorePilot's image store; s3 on the RustFS default.
   const setSource = (source: DvSourceKind) => {
-    const d = sourceDefaults(source, store.data);
+    const d = sourceDefaults(source, store.data, ns);
     setF((o) => ({ ...o, source, ...d, ...(nameTouched || !d.url ? {} : { name: nameFromUrl(d.url) || o.name }) }));
   };
   const imported = ['s3', 'http', 'registry'].includes(f.source);
@@ -481,7 +482,7 @@ export function NewDataVolume({ ctx, ns, dvs, vms, onClose, onCreated, initial }
                 {scs.data?.items.map((s) => <option key={s.metadata.name}>{s.metadata.name}</option>)}
               </select>
             </Field>
-            <Field label={t('Volume mode')} hint={t('Block: raw device, what the KorePilot VMs use')}>
+            <Field label={t('Volume mode')} hint={t('Block: raw device, what KorePilot VMs use')}>
               <select value={f.volumeMode} onChange={(e) => set('volumeMode', e.target.value as DvForm['volumeMode'])}>
                 <option>Block</option><option>Filesystem</option>
               </select>

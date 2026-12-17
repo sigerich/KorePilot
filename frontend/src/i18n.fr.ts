@@ -316,7 +316,7 @@ export const fr: Record<string, string> = {
   'Start from': 'Partir de',
   'Copy sizes, image, network and user from an existing VM; name, MAC and IP are picked fresh.':
     'Copie tailles, image, réseau et utilisateur d’une VM existante ; nom, MAC et IP sont choisis à neuf.',
-  'KorePilot Ubuntu defaults (like ubuntu0 / ubuntu1)': 'Valeurs KorePilot Ubuntu par défaut (comme ubuntu0 / ubuntu1)',
+  'KorePilot Ubuntu defaults (like ubuntu0 / ubuntu1)': 'Valeurs Ubuntu KorePilot par défaut (comme ubuntu0 / ubuntu1)',
   'Copy of {name}': 'Copie de {name}',
   'Also names its disks: {a}-root, {a}-data': 'Nomme aussi ses disques : {a}-root, {a}-data',
   Namespace: 'Espace de noms',
@@ -437,7 +437,7 @@ export const fr: Record<string, string> = {
   'Size (GiB)': 'Taille (GiB)',
   'At least the image’s virtual size': 'Au moins la taille virtuelle de l’image',
   'Volume mode': 'Mode de volume',
-  'Block: raw device, what the KorePilot VMs use': 'Block : périphérique brut, ce qu’utilisent les VM KorePilot',
+  'Block: raw device, what KorePilot VMs use': 'Block : périphérique brut, ce qu’utilisent les VM KorePilot',
   'Access mode': 'Mode d’accès',
   'ReadWriteMany is needed for live migration (if the storage supports it)':
     'ReadWriteMany est nécessaire pour la migration à chaud (si le stockage le permet)',

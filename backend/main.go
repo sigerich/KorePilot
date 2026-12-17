@@ -13,7 +13,7 @@
 //
 // Routes (both modes):
 //
-//	GET  /api/contexts               -> contexts + current one (+ auth state in token mode)
+//	GET  /api/contexts               -> contexts + current one, the VM namespace (+ auth state in token mode)
 //	POST /api/login, /api/logout     -> token mode only
 //	ANY  /k8s/{context}/<k8s path>   -> reverse proxy to that context's API server
 //	                                    (WebSocket upgrades for VNC/serial and streaming watches pass through)
@@ -65,6 +65,7 @@ const (
 
 type server struct {
 	mode string // "kubeconfig" | "token"
+	vmNS string // namespace holding the VMs, shown by the UI
 
 	// kubeconfig mode
 	rules   *clientcmd.ClientConfigLoadingRules
@@ -114,10 +115,11 @@ func main() {
 		"keep uploaded disk images here and serve them to CDI (\"off\": no image store; default outside a cluster: ~/.local/share/korepilot/images)")
 	imagesListen := flag.String("images-listen", env("KOREPILOT_IMAGES_LISTEN", ""), "address serving /images/ to CDI importers (empty: the UI address)")
 	imagesURL := flag.String("images-url", env("KOREPILOT_IMAGES_URL", ""), "how importer pods reach /images/, e.g. http://korepilot.korepilot.svc:8081/images/")
+	vmNS := flag.String("vm-namespace", env("KOREPILOT_VM_NAMESPACE", "korepilot-vms"), "namespace holding the VMs (the UI manages VMs, disks and snapshots there)")
 	imagesMax := flag.String("images-max-size", env("KOREPILOT_IMAGES_MAX_SIZE", ""), "largest upload accepted, e.g. 50Gi (empty: no limit)")
 	flag.Parse()
 
-	s := &server{mode: *mode}
+	s := &server{mode: *mode, vmNS: *vmNS}
 	switch *mode {
 	case "kubeconfig":
 		rules := clientcmd.NewDefaultClientConfigLoadingRules()
@@ -342,10 +344,11 @@ type authInfo struct {
 
 func (s *server) contexts(w http.ResponseWriter, r *http.Request) {
 	out := struct {
-		Current  string    `json:"current"`
-		Contexts []ctxInfo `json:"contexts"`
-		Auth     authInfo  `json:"auth"`
-	}{}
+		Current     string    `json:"current"`
+		Contexts    []ctxInfo `json:"contexts"`
+		VMNamespace string    `json:"vmNamespace"`
+		Auth        authInfo  `json:"auth"`
+	}{VMNamespace: s.vmNS}
 	if s.mode == "token" {
 		out.Current = s.cluster
 		out.Contexts = []ctxInfo{{s.cluster, s.cluster, ""}}

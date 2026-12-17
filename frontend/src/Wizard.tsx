@@ -1,4 +1,4 @@
-// "New virtual machine" wizard. Defaults follow iaas/korepilot-virt/samples/korepilot-ubuntu{0,1}.yaml:
+// "New virtual machine" wizard. Defaults follow the reference Ubuntu VMs (ubuntu0 / ubuntu1):
 // Ubuntu cloud image imported by CDI into a block PVC, optional raw block data disk, bridge on br-vm with a
 // fixed MAC + static IP via cloud-init, a sudo user, tuned virtio disks/NICs, optional GPU.
 // The last step shows the generated YAML (editable); Create POSTs each document in order.
@@ -10,7 +10,7 @@ import { k8s, KObj } from './k8s';
 import type { NAD } from './Network';
 import type { Node } from './Nodes';
 import { bytes, VM } from './vm';
-import { DEFAULT_IMAGE_URL, DEFAULT_S3_SECRET, DV, dvGi, dvSource, DvSourceKind, HttpHint, ImageUrlInput, usersOf } from './Storage';
+import { defaultImageUrl, DEFAULT_S3_SECRET, DV, dvGi, dvSource, DvSourceKind, HttpHint, ImageUrlInput, usersOf } from './Storage';
 import { sourceDefaults, storedName, useImages } from './images';
 import { Field, HelpLink } from './ui';
 import type { InstanceType, Preference } from './InstanceTypes';
@@ -71,7 +71,7 @@ const DEFAULTS: Form = {
   gpu: '',
   gpuCount: 1,
   source: 's3',
-  url: DEFAULT_IMAGE_URL,
+  url: '', // defaultImageUrl(ns), set in Wizard
   secret: DEFAULT_S3_SECRET,
   pvc: '',
   dv: '',
@@ -422,7 +422,7 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
   const [step, setStep] = useState(0);
   const [copyFrom, setCopyFrom] = useState('');
   const [f, setF] = useState<Form>(() => ({
-    ...DEFAULTS, name: nextName(vms), mac: nextMac(vms), ip: nextIp(vms),
+    ...DEFAULTS, url: defaultImageUrl(ns), name: nextName(vms), mac: nextMac(vms), ip: nextIp(vms),
     ...(initialDv ? { source: 'dv' as const, dv: initialDv } : {}),
   }));
   const [yaml, setYaml] = useState<string>();
@@ -468,7 +468,7 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
   // KorePilot's image store: the http source starts on it.
   const store = useImages();
   const fromStore = f.source === 'http' ? storedName(store.data, f.url) : undefined;
-  const setSource = (source: Source) => (setF((o) => ({ ...o, source, ...sourceDefaults(source, store.data) })), setYaml(undefined));
+  const setSource = (source: Source) => (setF((o) => ({ ...o, source, ...sourceDefaults(source, store.data, ns) })), setYaml(undefined));
   const pvcs = useQuery({
     queryKey: ['pvcs', ctx, ns],
     queryFn: () => k8s<{ items: KObj[] }>(ctx, `/api/v1/namespaces/${ns}/persistentvolumeclaims`),
@@ -849,7 +849,7 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
                     wide
                     hint={f.source === 's3' ? t('Path-style: <endpoint>/<bucket>/<key>') : f.source === 'http' ? <HttpHint store={store.data} fromStore={fromStore} /> : undefined}
                   >
-                    <ImageUrlInput id="wz-urls" source={f.source} url={f.url} setUrl={(u) => set('url', u)} store={store.data} suggestions={[DEFAULT_IMAGE_URL]} />
+                    <ImageUrlInput id="wz-urls" source={f.source} url={f.url} setUrl={(u) => set('url', u)} store={store.data} suggestions={[defaultImageUrl(ns)]} />
                   </Field>
                 )}
                 {(f.source === 's3' || (f.source === 'http' && !fromStore)) && (

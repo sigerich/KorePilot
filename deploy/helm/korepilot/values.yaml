@@ -35,7 +35,7 @@ loginAccount:
   name: korepilot-user
   # Empty: bind the scoped roles below. Or name an existing ClusterRole to bind instead (e.g. cluster-admin).
   clusterRole: ""
-  # Namespace holding the VMs (the console manages VMs, disks, snapshots there).
+  # Namespace holding the VMs (the console manages VMs, disks, snapshots there; it must exist).
   vmNamespace: korepilot-vms
 
 # Disk images uploaded through the UI (Images page), kept on a PVC and served to CDI's http importer

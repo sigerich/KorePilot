@@ -24,7 +24,7 @@ import { LANGS, setLang, t, useLang } from './i18n';
 import { AuthInfo, Login } from './Login';
 import { UNAUTHORIZED } from './k8s';
 
-type Ctxs = { current: string; contexts: { name: string; cluster: string; namespace: string }[]; auth?: AuthInfo };
+type Ctxs = { current: string; contexts: { name: string; cluster: string; namespace: string }[]; vmNamespace?: string; auth?: AuthInfo };
 const contextsQuery = { queryKey: ['contexts'], queryFn: async (): Promise<Ctxs> => (await fetch('/api/contexts')).json() };
 
 /** Token mode: the login screen until the backend has a valid token; then the console. */
@@ -49,8 +49,6 @@ export function App() {
 const persist = (k: string, v: string) => localStorage.setItem(`korepilot.${k}`, v);
 const restore = (k: string) => localStorage.getItem(`korepilot.${k}`) ?? undefined;
 
-// For now every VM lives in this namespace: no namespace picker.
-const ns = 'korepilot-vms';
 
 // Tiny hash router: #/vm/<name>, #/nodes, #/node/<name>, #/help/<section>; anything else is the VM list.
 type Route = { view: 'vms' | 'vm' | 'nodes' | 'node' | 'network' | 'storage' | 'images' | 'snapshots' | 'instancetypes' | 'new' | 'help'; name?: string };
@@ -75,6 +73,8 @@ function Console() {
   const qc = useQueryClient();
   const ctxs = useQuery(contextsQuery);
   const [ctx, setCtx] = useState<string>();
+  // Every VM lives in one namespace, set on the backend (-vm-namespace, Helm loginAccount.vmNamespace): no picker.
+  const ns = ctxs.data?.vmNamespace || 'korepilot-vms';
   const [term, setTerm] = useState<{ ns: string; name: string; kind: TermKind }>();
   const route = useRoute();
   const selected = route.view === 'vm' ? route.name : undefined;
