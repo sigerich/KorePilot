@@ -103,7 +103,7 @@ that token, so each user gets exactly their own RBAC. The pod mounts no service-
 permissions of its own; it only reads the API server CA from the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.14      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.15      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -164,7 +164,7 @@ user's token).
 | `frontend/src/VmDetail.tsx`, `actions.tsx`, `VmProfile.tsx` | VM page, VM actions, change profile / size |
 | `frontend/src/Wizard.tsx` | create / clone VM |
 | `frontend/src/InstanceTypes.tsx` | instancetypes and preferences |
-| `frontend/src/Storage.tsx`, `Images.tsx`, `images.ts` | DataVolumes, image store |
+| `frontend/src/Storage.tsx`, `Images.tsx`, `images.ts` | DataVolumes and PVCs tabs, image store |
 | `frontend/src/Snapshots.tsx` | snapshots and restores |
 | `frontend/src/Nodes.tsx`, `Network.tsx` | nodes, network objects |
 | `frontend/src/Metrics.tsx`, `prom.ts` | charts, Prometheus discovery and queries |
@@ -172,6 +172,7 @@ user's token).
 | `frontend/src/Login.tsx`, `About.tsx`, `theme.ts` | token sign-in page, About dialog, light / dark theme |
 | `frontend/src/i18n.ts`, `i18n.fr.ts` | translation (English keys, French dictionary) |
 | `frontend/src/Help.tsx`, `docs/user-guide.{en,fr}.md` | in-app user guide (`#/help/<section>`): the Markdown files, bundled at build time |
+| `scripts/third-party-notices.mjs` | writes `THIRD_PARTY_NOTICES.txt` from the linked Go modules and bundled npm packages (`make notices`) |
 | `Dockerfile`, `deploy/helm/korepilot`, `deploy/envoy` | image (distroless, non-root, ~16 MB), chart, Envoy example |
 
 ## Notes
@@ -219,3 +220,11 @@ user's token).
 5. **YAML edit**: an editor with `PUT` and `resourceVersion` (409 → show the conflict); today the YAML is
    read-only.
 6. **Tests and CI**: backend handler tests (login, origin guard, image store), a build check for the frontend.
+
+## License
+
+KorePilot is licensed under the [Apache License 2.0](LICENSE) (see also [NOTICE](NOTICE)). The binary and image
+bundle third-party code under Apache-2.0, MIT, BSD, ISC, MPL-2.0 (noVNC, used unmodified) and OFL-1.1 (fonts)
+licenses; their texts are in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), served by the app at
+`/THIRD_PARTY_NOTICES.txt` (linked from **About**) and copied to `/licenses/` in the image. After changing a Go or
+npm dependency, run `make notices` and commit the result.

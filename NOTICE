@@ -1,2 +1,5 @@
 KorePilot
 Copyright 2026 sigerich (https://github.com/sigerich)
+
+This product includes third-party software under its own licenses (Apache-2.0, MIT, BSD, ISC, MPL-2.0 and
+OFL-1.1): see THIRD_PARTY_NOTICES.txt, also served by the application at /THIRD_PARTY_NOTICES.txt.

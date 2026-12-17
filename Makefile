@@ -27,7 +27,7 @@ run: build
 	./korepilot $(ARGS)
 
 IMAGE ?= ghcr.io/sigerich/korepilot
-TAG   ?= 0.2.14
+TAG   ?= 0.2.15
 NS    ?= korepilot
 ENGINE ?= $(shell command -v podman || command -v docker)
 
@@ -41,6 +41,9 @@ push: image
 deploy:          ## helm install/upgrade into $(NS)
 	helm upgrade --install korepilot deploy/helm/korepilot -n $(NS) --create-namespace \
 	  --set image.repository=$(IMAGE) --set image.tag=$(TAG) $(HELM_ARGS)
+
+notices:         ## regenerate THIRD_PARTY_NOTICES.txt after changing Go or npm dependencies
+	node scripts/third-party-notices.mjs
 
 clean:
 	rm -f korepilot

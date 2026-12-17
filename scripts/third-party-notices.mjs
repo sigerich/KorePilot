@@ -1,0 +1,113 @@
+#!/usr/bin/env node
+// Writes THIRD_PARTY_NOTICES.txt: the license (and NOTICE) texts of everything shipped in the KorePilot binary.
+//   - Go: the standard library and every module actually linked into backend/ (go list -deps)
+//   - npm: the runtime dependencies bundled into the SPA (package-lock.json, dev ones left out)
+// Run `make notices` after changing dependencies (needs `npm ci` in frontend/ and the Go module cache).
+// Vite copies the file into the SPA (vite.config.ts), so the binary serves it at /THIRD_PARTY_NOTICES.txt.
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const backend = join(root, 'backend');
+const frontend = join(root, 'frontend');
+
+const LICENSE_RE = /^(licen[cs]e|copying|notice)([-._].*)?$/i;
+const licenseFiles = (dir) =>
+  existsSync(dir)
+    ? readdirSync(dir, { withFileTypes: true })
+        .filter((e) => e.isFile() && LICENSE_RE.test(e.name))
+        .map((e) => e.name)
+        .sort((a, b) => Number(/^notice/i.test(a)) - Number(/^notice/i.test(b)) || a.localeCompare(b))
+    : [];
+
+// Packages whose license asks for more than the text: where to get the source.
+const EXTRA = {
+  '@novnc/novnc': 'Source code (MPL-2.0 files used unmodified): https://github.com/novnc/noVNC',
+};
+// License texts kept outside the package root (noVNC's LICENSE.txt refers to them).
+const MORE_FILES = {
+  '@novnc/novnc': ['docs/LICENSE.MPL-2.0', 'docs/LICENSE.BSD-2-Clause', 'docs/LICENSE.BSD-3-Clause', 'vendor/pako/LICENSE'],
+};
+// Type definitions only: nothing of them reaches the bundle.
+const TYPES_ONLY = (name) => name.startsWith('@types/') || name === 'csstype';
+
+/** SPDX-ish name of a license text, for the summary list. */
+function licenseName(text) {
+  const t = text.slice(0, 3000);
+  if (/Apache License,?\s+Version 2\.0/i.test(t)) return 'Apache-2.0';
+  if (/Permission is hereby granted, free of charge/i.test(t)) return 'MIT';
+  if (/Permission to use, copy, modify, and\/or distribute/i.test(t)) return 'ISC';
+  if (/Redistribution and use in source and binary forms/i.test(t)) return /Neither the name/i.test(t) ? 'BSD-3-Clause' : 'BSD-2-Clause';
+  return undefined;
+}
+
+/** @type {{ name: string; version: string; license?: string; url?: string; dir: string; files: string[]; extra?: string }[]} */
+const entries = [];
+
+// --- Go standard library (compiled into the binary)
+const go = (...args) => execFileSync('go', args, { cwd: backend, encoding: 'utf8' });
+const goroot = go('env', 'GOROOT').trim();
+// minor version only: the image may build with another patch release
+const goMinor = go('env', 'GOVERSION').trim().replace(/^(go\d+\.\d+).*/, '$1');
+entries.push({ name: 'Go standard library', version: goMinor, license: 'BSD-3-Clause', url: 'https://go.dev', dir: goroot, files: licenseFiles(goroot) });
+
+// --- Go modules linked into the binary
+const mods = new Set(
+  go('list', '-deps', '-f', '{{if and (not .Standard) .Module (not .Module.Main)}}{{.Module.Path}}@{{.Module.Version}}{{end}}', '.')
+    .split('\n').filter(Boolean),
+);
+for (const m of [...mods].sort()) {
+  const info = JSON.parse(go('list', '-m', '-json', m));
+  const dir = info.Replace?.Dir ?? info.Dir;
+  const files = licenseFiles(dir);
+  const license = files.length ? licenseName(readFileSync(join(dir, files[0]), 'utf8')) : undefined;
+  entries.push({ name: info.Path, version: info.Version, license, url: `https://pkg.go.dev/${info.Path}`, dir, files });
+}
+
+// --- npm runtime dependencies (bundled by Vite)
+const lock = JSON.parse(readFileSync(join(frontend, 'package-lock.json'), 'utf8'));
+for (const [key, p] of Object.entries(lock.packages).sort(([a], [b]) => a.localeCompare(b))) {
+  if (!key || p.dev || p.optional) continue;
+  const dir = join(frontend, key);
+  const name = key.replace(/^.*node_modules\//, '');
+  if (TYPES_ONLY(name)) continue;
+  const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+  const repo = typeof pkg.repository === 'string' ? pkg.repository : pkg.repository?.url;
+  entries.push({
+    name,
+    version: p.version,
+    license: typeof pkg.license === 'string' ? pkg.license : pkg.license?.type,
+    url: pkg.homepage ?? repo?.replace(/^git\+/, '').replace(/\.git$/, ''),
+    dir,
+    files: [...licenseFiles(dir), ...(MORE_FILES[name] ?? [])],
+    extra: EXTRA[name],
+  });
+}
+
+const missing = entries.filter((e) => !e.files.length).map((e) => e.name);
+if (missing.length) {
+  console.error(`no license file found for: ${missing.join(', ')}`);
+  process.exit(1);
+}
+
+const rule = '='.repeat(80);
+let out = `KorePilot third-party notices
+
+KorePilot is licensed under the Apache License 2.0 (see LICENSE and NOTICE). Its binary and container image
+also contain the software listed below, each under its own license, reproduced in full.
+Generated by scripts/third-party-notices.mjs; do not edit by hand.
+
+`;
+for (const e of entries) out += `  ${e.name} ${e.version}${e.license ? `  (${e.license})` : ''}\n`;
+for (const e of entries) {
+  out += `\n${rule}\n${e.name} ${e.version}\n`;
+  if (e.url) out += `${e.url}\n`;
+  if (e.extra) out += `${e.extra}\n`;
+  for (const f of e.files) {
+    out += `\n--- ${f}\n\n${readFileSync(join(e.dir, f), 'utf8').replace(/\r\n/g, '\n').trimEnd()}\n`;
+  }
+}
+writeFileSync(join(root, 'THIRD_PARTY_NOTICES.txt'), out);
+console.log(`THIRD_PARTY_NOTICES.txt: ${entries.length} components`);

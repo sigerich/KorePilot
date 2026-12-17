@@ -104,6 +104,9 @@ export function AboutDialog({ ctx, onClose }: { ctx?: string; onClose: () => voi
             <a className="link" href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noreferrer">Apache License 2.0</a>.
             <br />
             <span className="muted">Copyright 2026 <a className="link" href="https://github.com/sigerich" target="_blank" rel="noreferrer">sigerich</a></span>
+            <br />
+            <a className="link" href="THIRD_PARTY_NOTICES.txt" target="_blank" rel="noreferrer">{t('Third-party licenses')}</a>
+            <span className="muted"> · {t('Go, React, noVNC, xterm.js and the other components included')}</span>
           </p>
         </div>
       </div>

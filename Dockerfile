@@ -11,6 +11,8 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 # the in-app user guide (Help page)
 COPY docs/user-guide.*.md ../docs/
+# license texts of the dependencies, copied into the SPA by vite.config.ts
+COPY THIRD_PARTY_NOTICES.txt ../
 # vite writes to ../backend/web/dist
 RUN mkdir -p ../backend/web && npm run build
 
@@ -31,6 +33,7 @@ RUN CGO_ENABLED=0 go build -trimpath \
 # --- runtime: no shell, no package manager, uid 65532
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=go /korepilot /korepilot
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES.txt /licenses/
 ENV KOREPILOT_LISTEN=0.0.0.0:8080
 EXPOSE 8080
 USER 65532:65532

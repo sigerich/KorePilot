@@ -403,6 +403,8 @@ export const fr: Record<string, string> = {
     'Stocké tel quel dans la spec de la VM (toute personne pouvant lire la VM le voit). Préférez un hash.',
   'SSH authorized keys': 'Clés SSH autorisées',
   'One per line (optional)': 'Une par ligne (facultatif)',
+  'Third-party licenses': 'Licences tierces',
+  'Go, React, noVNC, xterm.js and the other components included': 'Go, React, noVNC, xterm.js et les autres composants inclus',
   'Allow SSH password login': 'Autoriser la connexion SSH par mot de passe',
   'Install the QEMU guest agent': 'Installer l’agent invité QEMU',
   'At first boot (needs Internet access from the VM). Gives the guest OS and logged-in users, and consistent snapshots':
