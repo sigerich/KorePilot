@@ -196,11 +196,12 @@ progress), and the VM using it.
 - The **+** on a row makes a **new VM from this DataVolume** (once imported). **Delete** removes the disk and its data; a disk in use by
   a VM cannot be deleted.
 
-Below the DataVolumes come the namespace's **other PVCs**, the volumes with no DataVolume behind them (source
-**PVC**): the data disks the wizard creates (`web1-data`), disks of restored snapshots, a VM's TPM / EFI state, and
-volumes of other applications (the **Used by** column then names the pod). Deleting a VM leaves its data disk
-behind: a PVC that no VM or pod uses is marked **unused**, and the footer counts them. Only an unused PVC can be
-deleted; its data goes with it.
+The **PVCs** tab is the Kubernetes view: every volume (PVC) of the namespace. Those of DataVolumes show
+**DataVolume** as origin; the others are the data disks the wizard creates (`web1-data`), disks of restored
+snapshots, a VM's TPM / EFI state, and volumes of other applications (**Used by** then names the pod). Deleting a
+VM leaves its data disk behind: a PVC with no DataVolume that no VM or pod uses is marked **unused**, and the tab
+shows how many there are. Only those can be deleted here, with their data; a DataVolume's PVC goes with its
+DataVolume.
 
 <a id="images"></a>
 ## Images

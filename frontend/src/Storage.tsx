@@ -3,8 +3,8 @@
 // cloning an existing DataVolume (registry and blank sources are still supported by dvSource but not
 // offered for now). A VM then uses it as its disk (wizard: "Existing DataVolume"). Clicking a row shows its
 // events, with those of the PVC and of the helper objects CDI makes for it (importer / clone pods, prime PVCs).
-// Below them, the namespace's other PVCs (no DataVolume behind them): the wizard's data disks, restored disks,
-// VM state, volumes of other apps. Those no VM or pod uses are flagged, and only those can be deleted.
+// A second tab lists every PVC of the namespace: those of DataVolumes, and those with none (the wizard's data
+// disks, restored disks, VM state, volumes of other apps). PVCs no VM or pod uses are flagged and can be deleted.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fragment, useMemo, useState } from 'react';
 import { stringify } from 'yaml';
@@ -90,17 +90,13 @@ const podApp = (n: string) => n.replace(/-[a-z0-9]{8,10}-[a-z0-9]{5}$/, '').repl
 
 const pvcTone = (p?: string) => (p === 'Bound' ? 'live' : p === 'Lost' ? 'down' : 'idle');
 
-/**
- * PVCs that are not a DataVolume's own disk nor one of CDI's helpers (prime / scratch PVCs): the wizard's
- * data disks, disks of restored snapshots, a VM's persistent TPM / EFI state, anything made outside KorePilot.
- */
-export function plainPvcs(pvcs: PVC[], dvs: DV[]) {
-  const dvClaims = new Set(dvs.flatMap((d) => [d.metadata.name, d.status?.claimName ?? '']));
-  return pvcs.filter((p) =>
-    !dvClaims.has(p.metadata.name)
-    && !(p.metadata.ownerReferences ?? []).some((o) => o.kind === 'DataVolume' || o.kind === 'PersistentVolumeClaim')
-    && p.metadata.labels?.app !== 'containerized-data-importer');
-}
+/** The DataVolume a PVC belongs to (CDI names the PVC after it). */
+const dvOf = (p: PVC, dvs: DV[]) => dvs.find((d) => (d.status?.claimName ?? d.metadata.name) === p.metadata.name);
+
+/** CDI's helpers, there only while an import or clone runs: prime PVCs (owned by the target PVC), scratch PVCs. */
+const isCdiHelper = (p: PVC) =>
+  (p.metadata.ownerReferences ?? []).some((o) => o.kind === 'PersistentVolumeClaim' || o.kind === 'Pod')
+  || (p.metadata.labels?.app === 'containerized-data-importer' && p.metadata.name.endsWith('-scratch'));
 
 /** Who holds a PVC: VMs whose volumes name it, the VM whose state it keeps, and other pods mounting it. */
 function pvcUsers(pvc: PVC, vms: VM[], pods: Pod[]) {
@@ -116,20 +112,34 @@ function pvcUsers(pvc: PVC, vms: VM[], pods: Pod[]) {
   return { vms: vmUsers, pods: podUsers };
 }
 
-/** What a plain PVC is, as far as its labels and annotations tell. */
+/** What a PVC with no DataVolume is, as far as its labels and annotations tell. */
 function pvcOrigin(pvc: PVC): string {
   const m = pvc.metadata;
   if (m.labels?.['persistent-state-for']) return t('VM state (TPM / EFI)');
   if (m.annotations?.['restore.kubevirt.io/name']) return t('restored from a snapshot');
-  const by = m.labels?.['app.kubernetes.io/managed-by'];
-  return by ? by : '';
+  return m.labels?.['app.kubernetes.io/managed-by'] ?? '';
 }
 
 type Doomed = { kind: 'dv'; o: DV } | { kind: 'pvc'; o: PVC };
+type Tab = 'dvs' | 'pvcs';
 
 export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: string; dvs?: DV[]; error?: Error | null; vms: VM[] }) {
+  const [tab, setTab] = useState<Tab>(() => (location.hash.endsWith('/pvcs') ? 'pvcs' : 'dvs'));
+  const [filter, setFilter] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [del, setDel] = useState<Doomed>();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string>();
+  const [open, setOpen] = useState<string>();
+  const pick = (k: Tab) => {
+    setTab(k);
+    setOpen(undefined);
+    history.replaceState(null, '', k === 'pvcs' ? '#/storage/pvcs' : '#/storage');
+  };
+
   // PVCs and the pods mounting them: polled, not watched. Over HTTP/1.1 a browser keeps at most 6 connections
   // to a host, and each watch holds one for good: with the page's 4 watches, 2 more would stall every other request.
+  // Polled on both tabs: the PVCs tab's label counts the unused ones.
   const qc = useQueryClient();
   const pvcQ = useQuery({
     queryKey: ['storage-pvcs', ctx, ns],
@@ -145,18 +155,19 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
     refetchOnMount: 'always',
     retry: false,
   });
-  const pvcs = pvcQ.data, pvcError = pvcQ.error as Error | null, pods = podQ.data ?? [];
-  const [filter, setFilter] = useState('');
-  const [creating, setCreating] = useState(false);
-  const [del, setDel] = useState<Doomed>();
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string>();
-  const [open, setOpen] = useState<string>();
+  const pods = podQ.data ?? [];
+
   const match = (o: KObj) => o.metadata.name.toLowerCase().includes(filter.toLowerCase());
   const shown = (dvs ?? []).filter(match);
-  const plain = useMemo(() => plainPvcs(pvcs ?? [], dvs ?? []), [pvcs, dvs]);
-  const shownPvcs = plain.filter(match);
-  const unused = plain.filter((p) => { const u = pvcUsers(p, vms, pods); return !u.vms.length && !u.pods.length; }).length;
+  // Every PVC but CDI's short-lived helpers, each with its DataVolume (if any) and users.
+  const pvcRows = useMemo(() => (pvcQ.data ?? []).filter((p) => !isCdiHelper(p)).map((p) => {
+    const u = pvcUsers(p, vms, pods);
+    const dv = dvOf(p, dvs ?? []);
+    // Only a PVC with no DataVolume is "unused": a free DataVolume is a disk kept on purpose (a clone source…).
+    return { p, dv, u, unused: !dv && !u.vms.length && !u.pods.length };
+  }), [pvcQ.data, dvs, vms, pods]);
+  const shownPvcs = pvcRows.filter((r) => match(r.p));
+  const unused = pvcRows.filter((r) => r.unused).length;
 
   const remove = async (d: Doomed) => {
     setBusy(true);
@@ -187,15 +198,181 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
   const modeOf = (req: Requests) => (
     <td className="hide-sm muted" title={req.accessModes?.join(', ')}>{[req.volumeMode ?? 'Filesystem', req.accessModes?.map((m) => ACCESS_SHORT[m] ?? m).join(',')].filter(Boolean).join(' · ')}</td>
   );
+  const head = (third: string) => (
+    <thead>
+      <tr>
+        <th>{t('Name')}</th>
+        <th>{t('Status')}</th>
+        <th>{third}</th>
+        <th className="col-num">{t('Size')}</th>
+        <th className="hide-sm">{t('Storage class')}</th>
+        <th className="hide-sm">{t('Mode')}</th>
+        <th>{t('Used by')}</th>
+        <th className="hide-sm">{t('Age')}</th>
+        <th className="col-actions" />
+      </tr>
+    </thead>
+  );
+  const empty = (msg: string) => (
+    <div className="state">
+      <IconDisk width={28} height={28} />
+      <p>{msg}</p>
+    </div>
+  );
+
+  const dvTable = error ? (
+    <div className="state"><p>DataVolumes: {error.message}</p><p>{t('Is CDI (Containerized Data Importer) installed on this cluster?')}</p></div>
+  ) : !dvs ? (
+    <div className="state"><p>{t('Loading…')}</p></div>
+  ) : shown.length === 0 ? (
+    empty(filter ? t('No DataVolumes matching “{q}”.', { q: filter }) : t('No DataVolumes in {ns}.', { ns }))
+  ) : (
+    <table className="objects">
+      {head(t('Source'))}
+      <tbody>
+        {shown.map((dv) => {
+          const st = dv.status ?? {};
+          const req = dv.spec?.storage ?? dv.spec?.pvc ?? {};
+          const [kind, from] = srcOf(dv);
+          const users = usersOf(dv, vms);
+          const pct = parseFloat(st.progress ?? '');
+          const running = st.phase !== 'Succeeded' && st.phase !== 'Failed' && pct > 0;
+          // The "Running" condition carries the importer's complaint (bad credentials, 404…) while it retries.
+          const why = st.phase !== 'Succeeded' ? st.conditions?.find((c) => c.type === 'Running' && c.message)?.message : undefined;
+          const isOpen = open === dv.metadata.uid;
+          return (
+            <Fragment key={dv.metadata.uid}>
+            <tr className="clickable" onClick={() => setOpen(isOpen ? undefined : dv.metadata.uid)} aria-expanded={isOpen}>
+              <td>
+                <span className="name"><IconDisk /><span className="truncate dv-name" title={dv.metadata.name}>{dv.metadata.name}</span></span>
+              </td>
+              <td>
+                <span className={`pill ${phaseTone(st.phase)}`}>{st.phase ?? '—'}</span>
+                {running && (
+                  <div className="usage dv-progress" title={st.progress}>
+                    <div className="usage-bar"><div style={{ width: `${Math.min(100, pct)}%` }} /></div>
+                    <span>{st.progress}</span>
+                  </div>
+                )}
+                {(why || !!st.restartCount) && (
+                  <div className="muted sub wrap dv-why">
+                    {why}{st.restartCount ? ` (${t('{n} restarts', { n: st.restartCount })})` : ''}
+                  </div>
+                )}
+              </td>
+              <td>
+                <span className="muted">{kind}</span>{' '}
+                <span className="mono truncate dv-src" title={from}>{from.split('/').pop()}</span>
+              </td>
+              <td className="col-num">{req.resources?.requests?.storage}</td>
+              <td className="hide-sm muted">{req.storageClassName ?? t('default')}</td>
+              {modeOf(req)}
+              {usedBy(users)}
+              <td className="hide-sm muted">{age(dv.metadata.creationTimestamp)}</td>
+              <td className="col-actions" onClick={(e) => e.stopPropagation()}>
+                {st.phase === 'Succeeded' && (
+                  <a className="icon-btn" title={t('New VM from this DataVolume')} href={`#/new/${encodeURIComponent(dv.metadata.name)}`}>
+                    <IconPlus />
+                  </a>
+                )}
+                <button
+                  className="icon-btn danger"
+                  title={users.length ? t('In use by a VM') : t('Delete')}
+                  disabled={busy || users.length > 0}
+                  onClick={() => setDel({ kind: 'dv', o: dv })}
+                >
+                  <IconTrash />
+                </button>
+              </td>
+            </tr>
+            {isOpen && (
+              <tr className="expand">
+                <td colSpan={9}><div className="expand-fit"><DvEvents ctx={ctx} ns={ns} dv={dv} /></div></td>
+              </tr>
+            )}
+            </Fragment>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+
+  const pvcTable = pvcQ.error ? (
+    <div className="state"><p>PVCs: {(pvcQ.error as Error).message}</p></div>
+  ) : !pvcQ.data ? (
+    <div className="state"><p>{t('Loading…')}</p></div>
+  ) : shownPvcs.length === 0 ? (
+    empty(filter ? t('No PVCs matching “{q}”.', { q: filter }) : t('No PVCs in {ns}.', { ns }))
+  ) : (
+    <table className="objects">
+      {head(t('Origin'))}
+      <tbody>
+        {shownPvcs.map(({ p: pvc, dv, u, unused: free }) => {
+          const req = pvc.spec ?? {};
+          const held = u.vms.length + u.pods.length > 0;
+          const origin = pvcOrigin(pvc);
+          const isOpen = open === pvc.metadata.uid;
+          return (
+            <Fragment key={pvc.metadata.uid}>
+            <tr className="clickable" onClick={() => setOpen(isOpen ? undefined : pvc.metadata.uid)} aria-expanded={isOpen}>
+              <td>
+                <span className="name"><IconDisk /><span className="truncate dv-name" title={pvc.metadata.name}>{pvc.metadata.name}</span></span>
+              </td>
+              <td><span className={`pill ${pvcTone(pvc.status?.phase)}`}>{pvc.status?.phase ?? '—'}</span></td>
+              <td>
+                {dv
+                  ? <span className="muted">DataVolume</span>
+                  : origin ? <span className="truncate dv-src" title={origin}>{origin}</span> : <span className="muted">—</span>}
+              </td>
+              <td className="col-num">{pvc.status?.capacity?.storage ?? req.resources?.requests?.storage}</td>
+              <td className="hide-sm muted">{req.storageClassName ?? t('default')}</td>
+              {modeOf(req)}
+              {usedBy(u.vms, u.pods, !dv)}
+              <td className="hide-sm muted">{age(pvc.metadata.creationTimestamp)}</td>
+              <td className="col-actions" onClick={(e) => e.stopPropagation()}>
+                <button
+                  className="icon-btn danger"
+                  title={dv ? t('Part of DataVolume {n}: delete the DataVolume instead', { n: dv.metadata.name }) : held ? t('In use') : t('Delete')}
+                  disabled={busy || !!dv || held || !free}
+                  onClick={() => setDel({ kind: 'pvc', o: pvc })}
+                >
+                  <IconTrash />
+                </button>
+              </td>
+            </tr>
+            {isOpen && (
+              <tr className="expand">
+                <td colSpan={9}><div className="expand-fit">
+                  {dv
+                    ? <DvEvents ctx={ctx} ns={ns} dv={dv} />
+                    : <EventsCard ctx={ctx} ns={ns} name={pvc.metadata.name} keys={[pvc.metadata.name, pvc.metadata.uid ?? '']} note={t('PVC · last hour or so, kept by the cluster')} />}
+                </div></td>
+              </tr>
+            )}
+            </Fragment>
+          );
+        })}
+      </tbody>
+    </table>
+  );
 
   return (
     <div className="browser">
       <div className="browser-head">
         <div className="page-title"><h1>{t('Storage')}</h1><HelpLink topic="storage" /></div>
         <div className="toolbar">
+          <div className="seg" role="group">
+            <button className={tab === 'dvs' ? 'active' : ''} onClick={() => pick('dvs')}>
+              DataVolumes {dvs && <span className="muted">{dvs.length}</span>}
+            </button>
+            <button className={tab === 'pvcs' ? 'active' : ''} onClick={() => pick('pvcs')}>
+              PVCs {pvcQ.data && <span className="muted">{pvcRows.length}</span>}
+              {unused > 0 && <span className="warn-text" title={t('{n} unused', { n: unused })}> · {t('{n} unused', { n: unused })}</span>}
+            </button>
+          </div>
           <label className="search small">
             <IconSearch />
-            <input placeholder={t('Filter disks')} value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <input placeholder={tab === 'pvcs' ? t('Filter PVCs') : t('Filter DataVolumes')} value={filter} onChange={(e) => setFilter(e.target.value)} />
           </label>
           <button className="btn btn-primary" onClick={() => setCreating(true)}><IconPlus /> {t('New DataVolume')}</button>
         </div>
@@ -208,151 +385,18 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
         </div>
       )}
 
-      <div className="table-wrap">
-        {error ? (
-          <div className="state"><p>DataVolumes: {error.message}</p><p>{t('Is CDI (Containerized Data Importer) installed on this cluster?')}</p></div>
-        ) : !dvs ? (
-          <div className="state"><p>{t('Loading…')}</p></div>
-        ) : shown.length === 0 && shownPvcs.length === 0 ? (
-          <div className="state">
-            <IconDisk width={28} height={28} />
-            <p>{filter ? t('No disks matching “{q}”.', { q: filter }) : t('No DataVolumes in {ns}.', { ns })}</p>
-          </div>
-        ) : (
-          <table className="objects">
-            <thead>
-              <tr>
-                <th>{t('Name')}</th>
-                <th>{t('Status')}</th>
-                <th>{t('Source')}</th>
-                <th className="col-num">{t('Size')}</th>
-                <th className="hide-sm">{t('Storage class')}</th>
-                <th className="hide-sm">{t('Mode')}</th>
-                <th>{t('Used by')}</th>
-                <th className="hide-sm">{t('Age')}</th>
-                <th className="col-actions" />
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((dv) => {
-                const st = dv.status ?? {};
-                const req = dv.spec?.storage ?? dv.spec?.pvc ?? {};
-                const [kind, from] = srcOf(dv);
-                const users = usersOf(dv, vms);
-                const pct = parseFloat(st.progress ?? '');
-                const running = st.phase !== 'Succeeded' && st.phase !== 'Failed' && pct > 0;
-                // The "Running" condition carries the importer's complaint (bad credentials, 404…) while it retries.
-                const why = st.phase !== 'Succeeded' ? st.conditions?.find((c) => c.type === 'Running' && c.message)?.message : undefined;
-                const isOpen = open === dv.metadata.uid;
-                return (
-                  <Fragment key={dv.metadata.uid}>
-                  <tr className="clickable" onClick={() => setOpen(isOpen ? undefined : dv.metadata.uid)} aria-expanded={isOpen}>
-                    <td>
-                      <span className="name"><IconDisk /><span className="truncate dv-name" title={dv.metadata.name}>{dv.metadata.name}</span></span>
-                    </td>
-                    <td>
-                      <span className={`pill ${phaseTone(st.phase)}`}>{st.phase ?? '—'}</span>
-                      {running && (
-                        <div className="usage dv-progress" title={st.progress}>
-                          <div className="usage-bar"><div style={{ width: `${Math.min(100, pct)}%` }} /></div>
-                          <span>{st.progress}</span>
-                        </div>
-                      )}
-                      {(why || !!st.restartCount) && (
-                        <div className="muted sub wrap dv-why">
-                          {why}{st.restartCount ? ` (${t('{n} restarts', { n: st.restartCount })})` : ''}
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <span className="muted">{kind}</span>{' '}
-                      <span className="mono truncate dv-src" title={from}>{from.split('/').pop()}</span>
-                    </td>
-                    <td className="col-num">{req.resources?.requests?.storage}</td>
-                    <td className="hide-sm muted">{req.storageClassName ?? t('default')}</td>
-                    {modeOf(req)}
-                    {usedBy(users)}
-                    <td className="hide-sm muted">{age(dv.metadata.creationTimestamp)}</td>
-                    <td className="col-actions" onClick={(e) => e.stopPropagation()}>
-                      {st.phase === 'Succeeded' && (
-                        <a className="icon-btn" title={t('New VM from this DataVolume')} href={`#/new/${encodeURIComponent(dv.metadata.name)}`}>
-                          <IconPlus />
-                        </a>
-                      )}
-                      <button
-                        className="icon-btn danger"
-                        title={users.length ? t('In use by a VM') : t('Delete')}
-                        disabled={busy || users.length > 0}
-                        onClick={() => setDel({ kind: 'dv', o: dv })}
-                      >
-                        <IconTrash />
-                      </button>
-                    </td>
-                  </tr>
-                  {isOpen && (
-                    <tr className="expand">
-                      <td colSpan={9}><div className="expand-fit"><DvEvents ctx={ctx} ns={ns} dv={dv} /></div></td>
-                    </tr>
-                  )}
-                  </Fragment>
-                );
-              })}
-              {shownPvcs.map((pvc) => {
-                const req = pvc.spec ?? {};
-                const u = pvcUsers(pvc, vms, pods);
-                const held = u.vms.length + u.pods.length > 0;
-                const origin = pvcOrigin(pvc);
-                const isOpen = open === pvc.metadata.uid;
-                return (
-                  <Fragment key={pvc.metadata.uid}>
-                  <tr className="clickable" onClick={() => setOpen(isOpen ? undefined : pvc.metadata.uid)} aria-expanded={isOpen}>
-                    <td>
-                      <span className="name"><IconDisk /><span className="truncate dv-name" title={pvc.metadata.name}>{pvc.metadata.name}</span></span>
-                    </td>
-                    <td><span className={`pill ${pvcTone(pvc.status?.phase)}`}>{pvc.status?.phase ?? '—'}</span></td>
-                    <td title={t('A plain PVC, with no DataVolume')}>
-                      <span className="muted">PVC</span>{origin && <> <span className="truncate dv-src">{origin}</span></>}
-                    </td>
-                    <td className="col-num">{pvc.status?.capacity?.storage ?? req.resources?.requests?.storage}</td>
-                    <td className="hide-sm muted">{req.storageClassName ?? t('default')}</td>
-                    {modeOf(req)}
-                    {usedBy(u.vms, u.pods, true)}
-                    <td className="hide-sm muted">{age(pvc.metadata.creationTimestamp)}</td>
-                    <td className="col-actions" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        className="icon-btn danger"
-                        title={held ? t('In use') : t('Delete')}
-                        disabled={busy || held}
-                        onClick={() => setDel({ kind: 'pvc', o: pvc })}
-                      >
-                        <IconTrash />
-                      </button>
-                    </td>
-                  </tr>
-                  {isOpen && (
-                    <tr className="expand">
-                      <td colSpan={9}><div className="expand-fit">
-                        <EventsCard ctx={ctx} ns={ns} name={pvc.metadata.name} keys={[pvc.metadata.name, pvc.metadata.uid ?? '']} note={t('PVC · last hour or so, kept by the cluster')} />
-                      </div></td>
-                    </tr>
-                  )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-        {pvcError && <div className="state"><p>PVCs: {pvcError.message}</p></div>}
-      </div>
+      <div className="table-wrap">{tab === 'pvcs' ? pvcTable : dvTable}</div>
 
       <div className="browser-foot">
-        {t(shown.length === 1 ? '{n} DataVolume' : '{n} DataVolumes', { n: shown.length })}
-        {' · '}
-        {t('{n} ready', { n: shown.filter((d) => d.status?.phase === 'Succeeded').length })}
-        {plain.length > 0 && <>
+        {tab === 'pvcs' ? <>
+          {t(shownPvcs.length === 1 ? '{n} PVC' : '{n} PVCs', { n: shownPvcs.length })}
           {' · '}
-          {t(shownPvcs.length === 1 ? '{n} other PVC' : '{n} other PVCs', { n: shownPvcs.length })}
+          {t('{n} with a DataVolume', { n: shownPvcs.filter((r) => r.dv).length })}
           {unused > 0 && <>{' · '}<span className="warn-text">{t('{n} unused', { n: unused })}</span></>}
+        </> : <>
+          {t(shown.length === 1 ? '{n} DataVolume' : '{n} DataVolumes', { n: shown.length })}
+          {' · '}
+          {t('{n} ready', { n: shown.filter((d) => d.status?.phase === 'Succeeded').length })}
         </>}
       </div>
 

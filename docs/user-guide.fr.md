@@ -209,11 +209,12 @@ La page Stockage liste les **DataVolumes** : les disques des VM. Pour chacun : s
 - Le **+** d'une ligne crée une **nouvelle VM depuis ce DataVolume** (une fois importé). **Supprimer** efface le disque et ses données ; un
   disque utilisé par une VM ne peut pas être supprimé.
 
-Sous les DataVolumes viennent les **autres PVC** du namespace, les volumes sans DataVolume derrière eux (source
-**PVC**) : les disques de données créés par l'assistant (`web1-data`), les disques d'instantanés restaurés, l'état
-TPM / EFI d'une VM, et les volumes d'autres applications (la colonne **Utilisé par** indique alors le pod).
-Supprimer une VM laisse son disque de données derrière elle : un PVC qu'aucune VM ni aucun pod n'utilise est marqué
-**inutilisé**, et le pied de page les compte. Seul un PVC inutilisé peut être supprimé ; ses données partent avec lui.
+L'onglet **PVCs** est la vue Kubernetes : tous les volumes (PVC) du namespace. Ceux des DataVolumes ont
+**DataVolume** comme origine ; les autres sont les disques de données créés par l'assistant (`web1-data`), les
+disques d'instantanés restaurés, l'état TPM / EFI d'une VM, et les volumes d'autres applications (**Utilisé par**
+indique alors le pod). Supprimer une VM laisse son disque de données derrière elle : un PVC sans DataVolume
+qu'aucune VM ni aucun pod n'utilise est marqué **inutilisé**, et l'onglet indique combien il y en a. Seuls ceux-là
+peuvent être supprimés ici, avec leurs données ; le PVC d'un DataVolume part avec son DataVolume.
 
 <a id="images"></a>
 ## Images
