@@ -196,6 +196,12 @@ progress), and the VM using it.
 - The **+** on a row makes a **new VM from this DataVolume** (once imported). **Delete** removes the disk and its data; a disk in use by
   a VM cannot be deleted.
 
+Below the DataVolumes come the namespace's **other PVCs**, the volumes with no DataVolume behind them (source
+**PVC**): the data disks the wizard creates (`web1-data`), disks of restored snapshots, a VM's TPM / EFI state, and
+volumes of other applications (the **Used by** column then names the pod). Deleting a VM leaves its data disk
+behind: a PVC that no VM or pod uses is marked **unused**, and the footer counts them. Only an unused PVC can be
+deleted; its data goes with it.
+
 <a id="images"></a>
 ## Images
 

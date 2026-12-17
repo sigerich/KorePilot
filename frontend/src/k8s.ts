@@ -10,6 +10,7 @@ export type Meta = {
   creationTimestamp?: string;
   labels?: Record<string, string>;
   annotations?: Record<string, string>;
+  ownerReferences?: { kind: string; name: string; uid?: string }[];
 };
 export type KObj<S = any, St = any> = { apiVersion?: string; kind?: string; metadata: Meta; spec?: S; status?: St };
 export type Res = { group?: string; version: string; plural: string; namespaced: boolean };

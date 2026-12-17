@@ -513,8 +513,8 @@ tr.expand td { background: var(--panel-2); padding: 10px 12px; }
 .dv-progress { margin-top: 4px; }
 .dv-progress .usage-bar { width: 90px; }
 .dv-why { max-width: 360px; margin-top: 3px; font-size: 12px; }
-.dv-src { display: inline-block; max-width: 200px; vertical-align: bottom; }
-.dv-name { max-width: 260px; }
+.dv-src { display: inline-block; max-width: 170px; vertical-align: bottom; }
+.dv-name { max-width: 240px; }
 .dv-yaml-toggle { margin: 14px 0 0; }
 
 /* ---------- snapshots ---------- */
@@ -604,6 +604,7 @@ td.col-actions { white-space: nowrap; }
   font-size: 15px; pointer-events: none;
 }
 .warn-text { color: var(--warn); margin: 8px 0 0; }
+.browser-foot .warn-text { margin: 0; }
 .notice { padding: 9px 20px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--warn) 10%, var(--panel)); color: var(--fg-2); font-size: 13px; }
 
 /* ---------- instance types ---------- */

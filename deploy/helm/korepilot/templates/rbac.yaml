@@ -85,9 +85,10 @@ rules:
   - apiGroups: [cdi.kubevirt.io]
     resources: [datavolumes/source]
     verbs: [create]
+  # Storage page: lists every PVC, deletes the ones no VM or pod uses
   - apiGroups: [""]
     resources: [persistentvolumeclaims]
-    verbs: [get, list, watch, create]
+    verbs: [get, list, watch, create, delete]
   # the wizard suggests secret names for S3 credentials
   - apiGroups: [""]
     resources: [secrets]
