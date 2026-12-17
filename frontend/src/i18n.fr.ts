@@ -404,6 +404,9 @@ export const fr: Record<string, string> = {
   'SSH authorized keys': 'Clés SSH autorisées',
   'One per line (optional)': 'Une par ligne (facultatif)',
   'Allow SSH password login': 'Autoriser la connexion SSH par mot de passe',
+  'Install the QEMU guest agent': 'Installer l’agent invité QEMU',
+  'At first boot (needs Internet access from the VM). Gives the guest OS and logged-in users, and consistent snapshots':
+    'Au premier démarrage (la VM doit accéder à Internet). Donne l’OS invité et les utilisateurs connectés, et des instantanés cohérents',
   'Cloud images disable it by default': 'Les images cloud la désactivent par défaut',
   root: 'racine',
   data: 'données',

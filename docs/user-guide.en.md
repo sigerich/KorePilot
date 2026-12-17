@@ -151,6 +151,8 @@ under a field says what is wrong. You can go back to any finished step.
    - **Password**: a **hash** (recommended; make one with `mkpasswd -m sha-512`), a **plain** password (stored
      in the VM's definition, visible to anyone who can read it), or **none** (SSH key only).
    - **SSH authorized keys**, one per line, and whether SSH accepts passwords.
+   - **Install the QEMU guest agent** (on by default): installed and started at first boot, so the VM needs
+     Internet access (or a package mirror). It fills the *Guest OS* card and gives consistent snapshots.
    - Windows has no cloud-init: set the Administrator password and the IP in the VNC console at first boot.
 6. **Review**: the Kubernetes objects about to be created, as YAML. You may edit them; changing the form again
    resets your edits. **Create VM** creates them.
@@ -273,7 +275,7 @@ The serial **Console** stays empty unless EMS is on in the guest (`bcdedit /ems 
 | A VM stays *Provisioning* or *WaitingForVolumeBinding* | Its disk is still importing: see its progress and events on the [Storage](#storage) page. |
 | A VM stays *Scheduling* / *ErrorUnschedulable* | No node has enough free CPU, memory or GPUs, or the CPU model doesn't match: see the VM's events and the [Nodes](#nodes) page. |
 | An import fails | DataVolume events on the [Storage](#storage) page: wrong URL, missing S3 keys, or a disk smaller than the image. |
-| *Guest OS* card empty, *Freeze* or *Reboot guest* unavailable | Install and start the QEMU guest agent in the VM. |
+| *Guest OS* card empty, *Freeze* or *Reboot guest* unavailable | The QEMU guest agent isn't running. In the VM: `sudo apt-get update && sudo apt-get install -y qemu-guest-agent && sudo systemctl enable --now qemu-guest-agent` (new VMs get it from the wizard). |
 | *Migrate* greyed out | The VM page's *Live migration* line says why (often a disk that isn't ReadWriteMany, or *host-passthrough* CPU). |
 | `403 Forbidden` | Your token doesn't allow that action: ask your administrator. |
 | Sent back to the sign-in page | Your token expired: sign in with a new one. |

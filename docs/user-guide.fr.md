@@ -160,6 +160,9 @@ terminée.
      **en clair** (enregistré dans la définition de la VM, visible par quiconque peut la lire), ou **aucun**
      (clé SSH seulement).
    - **Clés SSH autorisées**, une par ligne, et si SSH accepte les mots de passe.
+   - **Installer l'agent invité QEMU** (coché par défaut) : installé et démarré au premier démarrage, la VM doit
+     donc accéder à Internet (ou à un miroir de paquets). Il remplit la carte *OS invité* et donne des
+     instantanés cohérents.
    - Windows n'a pas de cloud-init : définissez le mot de passe Administrateur et l'IP dans la console VNC au
      premier démarrage.
 6. **Vérification** : les objets Kubernetes qui vont être créés, en YAML. Vous pouvez les modifier ; toucher de
@@ -295,7 +298,7 @@ fonctionne toujours.
 | Une VM reste *Provisioning* ou *WaitingForVolumeBinding* | Son disque est encore en import : voyez sa progression et ses événements sur la page [Stockage](#storage). |
 | Une VM reste *Scheduling* / *ErrorUnschedulable* | Aucun nœud n'a assez de CPU, de mémoire ou de GPU libres, ou le modèle de CPU ne correspond pas : voyez les événements de la VM et la page [Nœuds](#nodes). |
 | Un import échoue | Événements du DataVolume sur la page [Stockage](#storage) : mauvaise URL, clés S3 manquantes, ou disque plus petit que l'image. |
-| Carte *OS invité* vide, *Geler* ou *Redémarrer l'invité* indisponibles | Installez et démarrez l'agent invité QEMU dans la VM. |
+| Carte *OS invité* vide, *Geler* ou *Redémarrer l'invité* indisponibles | L'agent invité QEMU ne tourne pas. Dans la VM : `sudo apt-get update && sudo apt-get install -y qemu-guest-agent && sudo systemctl enable --now qemu-guest-agent` (les nouvelles VM l'obtiennent de l'assistant). |
 | *Migrer* grisé | La ligne *Migration à chaud* de la page de la VM dit pourquoi (souvent un disque qui n'est pas ReadWriteMany, ou un CPU *host-passthrough*). |
 | `403 Forbidden` | Votre jeton n'autorise pas cette action : adressez-vous à votre administrateur. |
 | Renvoyé à la page de connexion | Votre jeton a expiré : connectez-vous avec un nouveau. |

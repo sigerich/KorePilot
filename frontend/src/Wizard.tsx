@@ -51,6 +51,7 @@ type Form = {
   plain: string;
   sshKey: string;
   sshPwauth: boolean;
+  guestAgent: boolean; // cloud-init installs and starts qemu-guest-agent (guest OS info, users, consistent snapshots)
   eviction: string;
   grace: number;
   size: string; // '' = custom cores/memory, else an instancetype ref ("c/u1.large" cluster, "n/name" namespaced)
@@ -94,6 +95,7 @@ const DEFAULTS: Form = {
   plain: '',
   sshKey: '',
   sshPwauth: true,
+  guestAgent: true,
   eviction: 'None',
   grace: 120,
   size: '',
@@ -278,7 +280,11 @@ export function manifests(f: Form, ns: string, x: Extra = {}): object[] {
   if (f.auth === 'hash' && f.hash) Object.assign(user, { lock_passwd: false, passwd: f.hash });
   if (f.auth === 'plain' && f.plain) Object.assign(user, { lock_passwd: false, plain_text_passwd: f.plain });
   if (f.sshKey.trim()) user.ssh_authorized_keys = f.sshKey.split('\n').map((k) => k.trim()).filter(Boolean);
-  const userData = '#cloud-config\n' + stringify({ ...(f.sshPwauth ? { ssh_pwauth: true } : {}), users: [user] });
+  // The guest agent: cloud images don't ship it. The package doesn't always start itself, hence the runcmd.
+  const agent = f.guestAgent
+    ? { package_update: true, packages: ['qemu-guest-agent'], runcmd: [['systemctl', 'enable', '--now', 'qemu-guest-agent']] }
+    : {};
+  const userData = '#cloud-config\n' + stringify({ ...(f.sshPwauth ? { ssh_pwauth: true } : {}), users: [user], ...agent });
 
   const bridged = !!f.network;
   const networkData =
@@ -974,6 +980,10 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
                 <label className="check wide">
                   <input type="checkbox" checked={f.sshPwauth} onChange={chk('sshPwauth')} />
                   <span>{t('Allow SSH password login')} <small>{t('Cloud images disable it by default')}</small></span>
+                </label>
+                <label className="check wide">
+                  <input type="checkbox" checked={f.guestAgent} onChange={chk('guestAgent')} />
+                  <span>{t('Install the QEMU guest agent')} <small>{t('At first boot (needs Internet access from the VM). Gives the guest OS and logged-in users, and consistent snapshots')}</small></span>
                 </label>
               </div>
             )}
