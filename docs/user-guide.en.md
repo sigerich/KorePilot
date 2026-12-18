@@ -22,7 +22,9 @@ list at the top of the sidebar.
 
 ### Finding your way
 
-- The **sidebar** lists the pages: *Virtual machines* and *Snapshots* (workloads), then *Nodes*, *Network*,
+- The switch at the top of the sidebar goes between **Virtualization** (VMs) and **[Kubernetes](#kubernetes)**
+  (Deployments, Pods…).
+- On the virtualization side, the **sidebar** lists the pages: *Virtual machines* and *Snapshots* (workloads), then *Nodes*, *Network*,
   *Storage*, *Images* and *Sizes & profiles* (infrastructure).
 - At its bottom: the cluster you are on, **Help**, **About** (KorePilot and cluster versions), the light /
   dark theme and the **EN / FR** language switch.
@@ -249,6 +251,26 @@ node takes no new VMs.
   with their subnet. **Show CNI config** shows the raw configuration.
 - **VM interfaces**: every VM network card with its network, MAC and IP addresses.
 - **Services** and **Network policies**: how VMs on the pod network are reached, and which traffic is allowed.
+
+<a id="kubernetes"></a>
+## Kubernetes workloads
+
+Choose **Kubernetes** at the top of the sidebar to see what else runs on the cluster: Deployments, StatefulSets,
+DaemonSets, Jobs, CronJobs and Pods. Pick a namespace at the top right, or keep *All namespaces*, and filter by
+name or image.
+
+Click a name for its page: status, pods, containers, conditions, labels and events. **YAML** shows its
+definition, read-only.
+
+| Action | What it does |
+|---|---|
+| **Logs** | On a pod: its last 1000 lines, then new ones as they come. Scroll up to stop following. Pick the container if there are several; **Previous run** shows the logs from before its last restart, useful after a crash. |
+| **Restart** | Deployments, StatefulSets, DaemonSets: replaces the pods step by step, like `kubectl rollout restart`. |
+| **Scale** | Deployments, StatefulSets: sets the number of pods. 0 stops them all. |
+
+Each running VM has its own pod (`virt-launcher-…`). The Pods list hides them; tick **Show VM pods** to see them.
+
+Logs, restart and scale need rights that your administrator may not have given you.
 
 <a id="windows"></a>
 ## Windows VMs

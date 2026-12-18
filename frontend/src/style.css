@@ -658,3 +658,17 @@ td.col-actions { white-space: nowrap; }
   .guide { padding: 0 16px 40px; }
   .guide td:first-child { white-space: normal; }
 }
+
+/* ---------- Kubernetes side: Virtualization / Kubernetes switch, workload lists, logs ---------- */
+.side-seg { display: flex; margin: 4px 12px 6px; padding: 2px; border-radius: 7px; background: var(--side-2); border: 1px solid #242c38; }
+.side-seg a { flex: 1; text-align: center; padding: 4px 6px; border-radius: 5px; font-size: 12.5px; text-decoration: none; color: var(--side-muted); }
+.side-seg a:hover { color: #fff; }
+.side-seg a.active { background: #2b3542; color: #fff; font-weight: 600; }
+.ns-select { max-width: 240px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--fg); }
+.ns-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.objects td.wl-images { max-width: 380px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.logs {
+  flex: 1; min-height: 0; margin: 0; padding: 12px 16px; overflow: auto; user-select: text;
+  background: #0b1016; color: #e4e9f0; font-family: var(--mono); font-size: 12px; line-height: 1.5;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}

@@ -37,6 +37,14 @@ loginAccount:
   clusterRole: ""
   # Namespace holding the VMs (the console manages VMs, disks, snapshots there; it must exist).
   vmNamespace: korepilot-vms
+  # The Kubernetes side (Deployments, StatefulSets, DaemonSets, Jobs, CronJobs, Pods), in every namespace.
+  # Ignored when clusterRole is set.
+  workloads:
+    view: true           # read them, and list the namespaces
+    logs: false          # read every pod's logs, which may hold sensitive data
+    # Restart and scale. Kubernetes has no "restart only" right: this allows any change to a Deployment,
+    # StatefulSet or DaemonSet anywhere (its image, its service account…). Give it to administrators only.
+    operate: false
 
 # Disk images uploaded through the UI (Images page), kept on a PVC and served to CDI's http importer
 # on an internal port (the Service exposes it in the cluster; don't route Envoy / an ingress to it).

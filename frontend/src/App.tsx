@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { stringify } from 'yaml';
-import { IconCamera, IconCpu, IconDisk, IconImage, IconLayers, IconMenu, IconNetwork, IconPlus, IconMonitor, IconSearch, IconServer, IconX } from './Icons';
+import { IconCamera, IconClock, IconCpu, IconCube, IconDisk, IconImage, IconLayers, IconMenu, IconNetwork, IconPlus, IconMonitor, IconSearch, IconServer, IconX } from './Icons';
 import { R, useWatchList } from './k8s';
 import { NAD, NetPol, NetworkView, Service } from './Network';
 import { Node, NodeDetail, NodeLink, NodesList } from './Nodes';
@@ -16,7 +15,8 @@ import { TermKind, VmActions } from './actions';
 import { VmDetail } from './VmDetail';
 import { Vnc } from './Vnc';
 import { Wizard } from './Wizard';
-import { CopyButton, HelpLink, ThemeSwitch } from './ui';
+import { KIND_LIST, KINDS, parseWorkload, WorkloadsView } from './Workloads';
+import { HelpLink, ThemeSwitch, YamlDrawer } from './ui';
 
 // the user guide (and its Markdown) is its own chunk, loaded on first visit
 const HelpView = lazy(() => import('./Help'));
@@ -50,12 +50,13 @@ const persist = (k: string, v: string) => localStorage.setItem(`korepilot.${k}`,
 const restore = (k: string) => localStorage.getItem(`korepilot.${k}`) ?? undefined;
 
 
-// Tiny hash router: #/vm/<name>, #/nodes, #/node/<name>, #/help/<section>; anything else is the VM list.
-type Route = { view: 'vms' | 'vm' | 'nodes' | 'node' | 'network' | 'storage' | 'images' | 'snapshots' | 'instancetypes' | 'new' | 'help'; name?: string };
+// Tiny hash router: #/vm/<name>, #/nodes, #/node/<name>, #/k8s/<kind>[/<namespace>/<name>], #/help/<section>;
+// anything else is the VM list.
+type Route = { view: 'vms' | 'vm' | 'nodes' | 'node' | 'network' | 'storage' | 'images' | 'snapshots' | 'instancetypes' | 'new' | 'k8s' | 'help'; name?: string };
 function parseHash(): Route {
-  const m = location.hash.match(/^#\/(vm|node|nodes|network|storage|images|snapshots|instancetypes|new|help)(?:\/(.+))?$/);
+  const m = location.hash.match(/^#\/(vm|node|nodes|network|storage|images|snapshots|instancetypes|new|k8s|help)(?:\/(.+))?$/);
   if (!m) return { view: 'vms' };
-  if (m[1] === 'new' || m[1] === 'help') return { view: m[1], name: m[2] && decodeURIComponent(m[2]) };
+  if (m[1] === 'new' || m[1] === 'k8s' || m[1] === 'help') return { view: m[1], name: m[2] && decodeURIComponent(m[2]) };
   if (m[1] === 'nodes' || m[1] === 'network' || m[1] === 'storage' || m[1] === 'images' || m[1] === 'snapshots' || m[1] === 'instancetypes') return { view: m[1] };
   return m[2] ? { view: m[1] as 'vm' | 'node', name: decodeURIComponent(m[2]) } : { view: 'vms' };
 }
@@ -90,9 +91,18 @@ function Console() {
     if (!ctx && ctxs.data) setCtx(ctxs.data.contexts.some((c) => c.name === restore('ctx')) ? restore('ctx') : ctxs.data.current);
   }, [ctxs.data, ctx]);
 
-  const vms = useWatchList<VM>(ctx, R.vms, ns);
-  const vmis = useWatchList<VMI>(ctx, R.vmis, ns);
-  const nodes = useWatchList<Node>(ctx, R.nodes);
+  // Two sides, switched at the top of the sidebar: virtualization and plain Kubernetes workloads.
+  // Help belongs to both, so it keeps the side it was opened from.
+  const [lastSide, setLastSide] = useState<'virt' | 'k8s'>('virt');
+  const side = route.view === 'help' ? lastSide : route.view === 'k8s' ? 'k8s' : 'virt';
+  useEffect(() => setLastSide(side), [side]);
+  const workload = parseWorkload(route.view === 'k8s' ? route.name : undefined);
+
+  // The Kubernetes side loads its own data (Workloads.tsx): these three streams stop while it is open.
+  const virtCtx = side === 'virt' ? ctx : undefined;
+  const vms = useWatchList<VM>(virtCtx, R.vms, ns);
+  const vmis = useWatchList<VMI>(virtCtx, R.vmis, ns);
+  const nodes = useWatchList<Node>(virtCtx, R.nodes);
   // Network objects are only watched while the Network page is open.
   const netCtx = route.view === 'network' ? ctx : undefined;
   const nads = useWatchList<NAD>(netCtx, R.nads, ns);
@@ -119,8 +129,6 @@ function Console() {
     vmis.data?.items.forEach((i) => m.set(`${i.metadata.namespace}/${i.metadata.name}`, i));
     return m;
   }, [vmis.data]);
-
-  const yamlText = yamlOf ? stringify({ ...yamlOf, metadata: { ...yamlOf.metadata, managedFields: undefined } }) : '';
 
   const vmShown = (vms.data?.items ?? []).filter((v) => v.metadata.name.toLowerCase().includes(vmFilter.toLowerCase()));
 
@@ -150,6 +158,25 @@ function Console() {
           ))}
         </select>
 
+        <nav className="side-seg" aria-label={t('View')}>
+          <a className={side === 'virt' ? 'active' : ''} aria-current={side === 'virt'} href="#/">{t('Virtualization')}</a>
+          <a className={side === 'k8s' ? 'active' : ''} aria-current={side === 'k8s'} href="#/k8s/deployments">Kubernetes</a>
+        </nav>
+
+        {side === 'k8s' ? (
+        <>
+        <div className="side-head">{t('Workloads')}</div>
+        <div className="onto-list grow">
+          {KIND_LIST.map((k) => (
+            <a key={k} className={`onto-item ${route.view === 'k8s' && workload.kind === k ? 'active' : ''}`} href={`#/k8s/${k}`} onClick={() => setNavOpen(false)}>
+              {k === 'jobs' || k === 'cronjobs' ? <IconClock /> : k === 'pods' ? <IconCube /> : <IconLayers />}
+              <span className="truncate">{KINDS[k].label}</span>
+            </a>
+          ))}
+        </div>
+        </>
+        ) : (
+        <>
         <div className="side-head">{t('Workloads')}</div>
         <div className="onto-list">
           <a className={`onto-item ${route.view.startsWith('vm') ? 'active' : ''}`} href="#/" onClick={() => setNavOpen(false)}>
@@ -187,6 +214,8 @@ function Console() {
           </a>
           {nodes.error && <div className="side-error">{t('Nodes')}: {(nodes.error as Error).message}</div>}
         </div>
+        </>
+        )}
 
         <div className="side-foot">
           <span className="truncate">
@@ -237,7 +266,7 @@ function Console() {
           KorePilot
         </div>
 
-        {err && route.view !== 'vms' && (
+        {err && route.view !== 'vms' && route.view !== 'k8s' && (
           <div className="errbar">
             <span>{err}</span>
             <button className="icon-btn" onClick={() => setErr(undefined)} aria-label={t('Dismiss')}><IconX /></button>
@@ -247,6 +276,8 @@ function Console() {
           <Suspense fallback={<div className="state"><p>{t('Loading…')}</p></div>}>
             <HelpView topic={route.name} />
           </Suspense>
+        ) : route.view === 'k8s' ? (
+          ctx ? <WorkloadsView ctx={ctx} route={route.name} vmNs={ns} /> : <div className="state"><p>{t('Loading…')}</p></div>
         ) : route.view === 'snapshots' && ctx ? (
           <SnapshotsView
             ctx={ctx}
@@ -439,21 +470,7 @@ function Console() {
           onClose={() => setSnapOf(undefined)}
         />
       )}
-      {yamlOf && (
-        <div className="drawer-backdrop" onClick={() => setYamlOf(undefined)}>
-          <div className="drawer" onClick={(e) => e.stopPropagation()}>
-            <div className="drawer-head">
-              <div className="drawer-title">
-                <h2>{yamlOf.metadata.name}</h2>
-                <div className="key-line">{yamlOf.apiVersion} · {yamlOf.kind} · {yamlOf.metadata.namespace}</div>
-              </div>
-              <CopyButton text={yamlText} />
-              <button className="icon-btn" onClick={() => setYamlOf(undefined)} aria-label={t('Close')}><IconX /></button>
-            </div>
-            <pre className="code">{yamlText}</pre>
-          </div>
-        </div>
-      )}
+      {yamlOf && <YamlDrawer o={yamlOf} onClose={() => setYamlOf(undefined)} />}
     </div>
   );
 }

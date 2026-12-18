@@ -41,6 +41,8 @@ It is also built into the app: **Help** in the sidebar, or the **?** next to a p
 - **Sizes & profiles**: the cluster's and the namespace's instancetypes and preferences, with the VMs using each.
 - **Snapshots**: take, list, delete; restore in place or into a new VM (fresh MAC, IP, volume names).
 - **Nodes and network**: node capacity and allocation; NetworkAttachmentDefinitions, Services, NetworkPolicies.
+- **Kubernetes workloads** (the *Kubernetes* side of the sidebar): Deployments, StatefulSets, DaemonSets, Jobs, CronJobs
+  and Pods of every namespace, with their pods, containers, events and YAML; live pod logs; restart and scale.
 - **Metrics**: CPU, memory, network and disk charts per VM and per node, from the Prometheus Headlamp already uses
   (auto-detected by the `headlamp-prometheus=true` label, read through the API server's service proxy).
 - **About**: KorePilot build, and the cluster's Kubernetes / KubeVirt / CDI versions.
@@ -103,7 +105,7 @@ that token, so each user gets exactly their own RBAC. The pod mounts no service-
 permissions of its own; it only reads the API server CA from the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.15      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.16      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -115,7 +117,7 @@ Outside a cluster the same mode runs with `./korepilot -mode token -api-server h
 The chart is also published as an OCI artifact, so a cluster can be installed without this repository:
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.15 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.16 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -129,6 +131,9 @@ Chart values (`deploy/helm/korepilot/values.yaml`):
 | `loginAccount.create` | `true` | creates the `korepilot-user` ServiceAccount to sign in with |
 | `loginAccount.clusterRole` | `""` | empty = scoped roles (read nodes/pods/events/services cluster-wide; manage VMs, DataVolumes, snapshots in `vmNamespace`; Prometheus service proxy). Or bind an existing ClusterRole, e.g. `cluster-admin` |
 | `loginAccount.vmNamespace` | `korepilot-vms` | where the VMs live (must exist); the UI shows this namespace |
+| `loginAccount.workloads.view` | `true` | scoped roles: read Deployments, StatefulSets, DaemonSets, Jobs, CronJobs in every namespace |
+| `loginAccount.workloads.logs` | `false` | also read every pod's logs (may hold sensitive data) |
+| `loginAccount.workloads.operate` | `false` | also restart and scale; this is `patch` on these workloads cluster-wide, so for administrators only |
 | `prometheus.namespace` | `monitoring` | grants `services/proxy` there for the metrics charts |
 | `imageStore.enabled` | `true` | the Images page, its PVC and internal port |
 | `imageStore.persistence.size` | `100Gi` | PVC for uploaded images (kept on `helm uninstall`); `existingClaim` to reuse one |
@@ -177,6 +182,7 @@ user's token).
 | `frontend/src/Storage.tsx`, `Images.tsx`, `images.ts` | DataVolumes and PVCs tabs, image store |
 | `frontend/src/Snapshots.tsx` | snapshots and restores |
 | `frontend/src/Nodes.tsx`, `Network.tsx` | nodes, network objects |
+| `frontend/src/Workloads.tsx` | the Kubernetes side: workload lists and pages, logs, restart, scale |
 | `frontend/src/Metrics.tsx`, `prom.ts` | charts, Prometheus discovery and queries |
 | `frontend/src/Vnc.tsx`, `Serial.tsx` | consoles |
 | `frontend/src/Login.tsx`, `About.tsx`, `theme.ts` | token sign-in page, About dialog, light / dark theme |
@@ -194,6 +200,7 @@ user's token).
 - **Connection limit**: each live list is one streaming HTTP request. Over HTTP/1.1 browsers allow 6 per host,
   and the Network page already uses 6 (VMs, VMIs, nodes, NADs, Services, NetworkPolicies). Through Envoy with
   `h2` this goes away; over plain HTTP/1.1 (port-forward, `make run`) a further list on a page would stall.
+  The Kubernetes side stops the VM, VMI and node streams, watches only the open list, and polls on detail pages.
 - **Image port 8081 is unauthenticated** by design (the CDI importer can't sign in). It is only on the in-cluster
   Service; anything in the cluster that can reach it can download the images.
 - **Uploads** go in one request: the page has to stay open until it finishes, and an interrupted upload starts

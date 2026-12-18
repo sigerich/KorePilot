@@ -19,7 +19,8 @@ roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ .Val
 subjects: [{ kind: ServiceAccount, name: {{ $sa }}, namespace: {{ .Release.Namespace }} }]
 {{- else }}
 ---
-# Cluster-wide, read-only: what the Nodes, Network and Storage pages and the VM wizard look at.
+# Cluster-wide: what the Nodes, Network and Storage pages, the VM wizard and the Kubernetes side look at.
+# Read-only unless loginAccount.workloads.operate.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -39,6 +40,31 @@ rules:
   - apiGroups: [instancetype.kubevirt.io]
     resources: [virtualmachineclusterinstancetypes, virtualmachineclusterpreferences]
     verbs: [get, list, watch]
+  {{- with .Values.loginAccount.workloads }}
+  {{- if .view }}
+  # Kubernetes side: workloads of every namespace
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  {{- end }}
+  {{- if .logs }}
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  {{- end }}
+  {{- if .operate }}
+  # restart = patch the pod template, scale = patch the scale subresource
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets, deployments/scale, statefulsets/scale]
+    verbs: [get, patch]
+  {{- end }}
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

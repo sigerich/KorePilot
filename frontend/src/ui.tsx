@@ -1,7 +1,9 @@
 // Small building blocks shared by the detail pages (Headlamp-style cards).
 import { ReactNode, useState } from 'react';
+import { stringify } from 'yaml';
 import { t } from './i18n';
-import { IconAuto, IconHelp, IconMoon, IconSun } from './Icons';
+import { IconAuto, IconHelp, IconMoon, IconSun, IconX } from './Icons';
+import { KObj } from './k8s';
 import { setTheme, THEMES, useTheme } from './theme';
 import { fmtBytes } from './vm';
 
@@ -76,6 +78,26 @@ export function CopyButton({ text }: { text: string }) {
     <button className="btn btn-sm" onClick={copy}>
       {state === 'ok' ? t('Copied') : state === 'fail' ? t('Copy failed') : t('Copy')}
     </button>
+  );
+}
+
+/** An object's YAML in a side drawer, read-only, without managedFields. */
+export function YamlDrawer({ o, onClose }: { o: KObj; onClose: () => void }) {
+  const text = stringify({ ...o, metadata: { ...o.metadata, managedFields: undefined } });
+  return (
+    <div className="drawer-backdrop" onClick={onClose}>
+      <div className="drawer" onClick={(e) => e.stopPropagation()}>
+        <div className="drawer-head">
+          <div className="drawer-title">
+            <h2>{o.metadata.name}</h2>
+            <div className="key-line">{o.apiVersion} · {o.kind} · {o.metadata.namespace}</div>
+          </div>
+          <CopyButton text={text} />
+          <button className="icon-btn" onClick={onClose} aria-label={t('Close')}><IconX /></button>
+        </div>
+        <pre className="code">{text}</pre>
+      </div>
+    </div>
   );
 }
 

@@ -22,7 +22,9 @@ Choisissez le cluster dans la liste en haut de la barre latérale.
 
 ### Se repérer
 
-- La **barre latérale** liste les pages : *Machines virtuelles* et *Instantanés* (charges de travail), puis
+- Le sélecteur en haut de la barre latérale passe de **Virtualisation** (les VM) à **[Kubernetes](#kubernetes)**
+  (Deployments, Pods…).
+- Côté virtualisation, la **barre latérale** liste les pages : *Machines virtuelles* et *Instantanés* (charges de travail), puis
   *Nœuds*, *Réseau*, *Stockage*, *Images* et *Tailles et profils* (infrastructure).
 - En bas : le cluster courant, **Aide**, **À propos** (versions de KorePilot et du cluster), le thème clair /
   sombre et le choix de langue **EN / FR**.
@@ -270,6 +272,28 @@ déterminent où une VM d'un modèle de CPU donné peut tourner ou migrer), cart
 - **Interfaces des VM** : chaque carte réseau de VM avec son réseau, sa MAC et ses adresses IP.
 - **Services** et **Politiques réseau** : comment joindre les VM sur le réseau des pods, et quel trafic est
   autorisé.
+
+<a id="kubernetes"></a>
+## Charges de travail Kubernetes
+
+Choisissez **Kubernetes** en haut de la barre latérale pour voir ce qui tourne d'autre sur le cluster :
+Deployments, StatefulSets, DaemonSets, Jobs, CronJobs et Pods. Choisissez un namespace en haut à droite, ou
+gardez *Tous les namespaces*, et filtrez par nom ou par image.
+
+Cliquez sur un nom pour ouvrir sa page : état, pods, conteneurs, conditions, labels et événements. **YAML**
+montre sa définition, en lecture seule.
+
+| Action | Effet |
+|---|---|
+| **Journaux** | Sur un pod : ses 1000 dernières lignes, puis les nouvelles au fil de l'eau. Remontez pour ne plus suivre. Choisissez le conteneur s'il y en a plusieurs ; **Exécution précédente** montre les journaux d'avant son dernier redémarrage, utile après un plantage. |
+| **Redémarrer** | Deployments, StatefulSets, DaemonSets : remplace les pods progressivement, comme `kubectl rollout restart`. |
+| **Mettre à l'échelle** | Deployments, StatefulSets : fixe le nombre de pods. 0 les arrête tous. |
+
+Chaque VM en marche a son propre pod (`virt-launcher-…`). La liste des Pods les masque ; cochez **Afficher les
+pods de VM** pour les voir.
+
+Les journaux, le redémarrage et la mise à l'échelle demandent des droits que votre administrateur ne vous a
+peut-être pas donnés.
 
 <a id="windows"></a>
 ## VM Windows
