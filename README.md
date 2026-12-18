@@ -112,6 +112,16 @@ kubectl create token korepilot-user -n korepilot --duration=12h   # paste this o
 Any token the API server accepts works, not only the chart's account (another ServiceAccount, an OIDC `id_token`).
 Outside a cluster the same mode runs with `./korepilot -mode token -api-server https://… -ca-file ca.crt`.
 
+The chart is also published as an OCI artifact, so a cluster can be installed without this repository:
+
+```bash
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.15 \
+  -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
+```
+
+To release: bump the version in `Makefile` and `Chart.yaml`, then `make push push-chart` (once: `helm registry
+login ghcr.io`, with a token that has `write:packages`; helm does not read podman's login).
+
 Chart values (`deploy/helm/korepilot/values.yaml`):
 
 | Value | Default | |

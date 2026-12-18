@@ -1,5 +1,5 @@
 # korepilot — React-first KubeVirt UI + minimal Go proxy using your local kubeconfig
-.PHONY: deps dev-backend dev-frontend build run clean image push deploy
+.PHONY: deps dev-backend dev-frontend build run clean image push push-chart deploy
 
 # Your own settings (ARGS, HELM_ARGS, e.g. the VM namespace), kept out of git.
 -include local.mk
@@ -38,6 +38,14 @@ image:           ## container image (token mode in a cluster)
 push: image
 	$(ENGINE) push $(IMAGE):$(TAG)
 
+# OCI repository of the Helm chart; helm appends the chart name. Keep it apart from the image:
+# oci://ghcr.io/sigerich would push the chart over the image's own tag.
+CHART_REPO ?= oci://ghcr.io/sigerich/charts
+
+push-chart:      ## package the Helm chart and push it (helm registry login ghcr.io first)
+	helm package deploy/helm/korepilot --version $(TAG) --app-version $(TAG) -d dist
+	helm push dist/korepilot-$(TAG).tgz $(CHART_REPO) $(HELM_PUSH_ARGS)
+
 deploy:          ## helm install/upgrade into $(NS)
 	helm upgrade --install korepilot deploy/helm/korepilot -n $(NS) --create-namespace \
 	  --set image.repository=$(IMAGE) --set image.tag=$(TAG) $(HELM_ARGS)
@@ -46,4 +54,4 @@ notices:         ## regenerate THIRD_PARTY_NOTICES.txt after changing Go or npm 
 	node scripts/third-party-notices.mjs
 
 clean:
-	rm -f korepilot
+	rm -rf korepilot dist
