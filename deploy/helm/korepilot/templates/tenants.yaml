@@ -1,4 +1,5 @@
 {{- /*
+Administrators (admins): every page of KorePilot, VMs in every namespace. One ServiceAccount each, admin-<name>.
 Tenants: one namespace each (its VMs, disks, snapshots), a ResourceQuota and LimitRange, and one
 ServiceAccount per user. Users' ServiceAccounts live in tenantDefaults.accountsNamespace, never in the
 tenant's namespace: whoever can create VMs or pods in a namespace can mount any ServiceAccount token of it.
@@ -11,10 +12,137 @@ tenant's namespace: whoever can create VMs or pods in a namespace can mount any 
 {{- $seenSa := list }}
 {{- $seenEmail := dict }}
 {{- $allUsers := list }}
+{{- $admins := list }}
+{{- range $u := .Values.admins | default list }}
+{{- $un := include "korepilot.userName" $u }}
+{{- $email := include "korepilot.userEmail" $u }}
+{{- if not (regexMatch $dns $un) }}
+{{- fail (printf "admins: %q is not a valid name (lower case letters, digits and '-', at most 63; set name when the email makes it too long)" $un) }}
+{{- end }}
+{{- $sa := printf "admin-%s" $un }}
+{{- if has $sa $seenSa }}
+{{- fail (printf "admins: account %s is defined twice: give one of them its own name" $sa) }}
+{{- end }}
+{{- $seenSa = append $seenSa $sa }}
+{{- if $email }}
+{{- if not (regexMatch "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$" $email) }}
+{{- fail (printf "admins: %q is not an email address" $email) }}
+{{- end }}
+{{- if hasKey $seenEmail $email }}
+{{- fail (printf "admins: email %s is used twice" $email) }}
+{{- end }}
+{{- $_ := set $seenEmail $email $sa }}
+{{- end }}
+{{- $admins = append $admins $sa }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $acctNs }}
+  labels:
+    {{- include "korepilot.labels" $ | nindent 4 }}
+    korepilot.io/admin: "true"
+  annotations:
+    korepilot.io/role: admin
+    {{- with $email }}
+    korepilot.io/email: {{ . | quote }}
+    {{- end }}
+    korepilot/usage: {{ printf "kubectl create token %s -n %s --duration=%s" $sa $acctNs $.Values.sessionTTL | quote }}
+# A sign-in identity only: nothing runs as it.
+automountServiceAccountToken: false
+{{- end }}
+{{- if $admins }}
+---
+# Administrators, cluster-wide: every page (nodes, the Kubernetes side with logs, restart and scale)…
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-admin
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+rules: {{- include "korepilot.viewerRules" (dict "view" true "logs" true "operate" true) | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}-admins
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $name }}-admin }
+subjects:
+  {{- range $admins }}
+  - { kind: ServiceAccount, name: {{ . }}, namespace: {{ $acctNs }} }
+  {{- end }}
+---
+# …and VMs, disks and snapshots in every namespace (roles.yaml), bound cluster-wide.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}-admins-vms
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $name }}-vm-operator }
+subjects:
+  {{- range $admins }}
+  - { kind: ServiceAccount, name: {{ . }}, namespace: {{ $acctNs }} }
+  {{- end }}
+---
+# Each administrator may read the administrators' accounts: KorePilot shows the email of the signed-in one.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-admins
+  namespace: {{ $acctNs }}
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    resourceNames: {{- toYaml $admins | nindent 6 }}
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-admins
+  namespace: {{ $acctNs }}
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}-admins }
+subjects:
+  {{- range $admins }}
+  - { kind: ServiceAccount, name: {{ . }}, namespace: {{ $acctNs }} }
+  {{- end }}
+{{- with .Values.prometheus.namespace }}
+---
+# Metrics cards: Prometheus queries go through the API server's service proxy.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-admins-prometheus
+  namespace: {{ . }}
+  labels: {{- include "korepilot.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [services/proxy]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-admins-prometheus
+  namespace: {{ . }}
+  labels: {{- include "korepilot.labels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}-admins-prometheus }
+subjects:
+  {{- range $admins }}
+  - { kind: ServiceAccount, name: {{ . }}, namespace: {{ $acctNs }} }
+  {{- end }}
+{{- end }}
+{{- end }}
 {{- range $t := .Values.tenants }}
 {{- $tn := $t.name | default "" | toString }}
 {{- if not (regexMatch $dns $tn) }}
 {{- fail (printf "tenants: %q is not a valid tenant name (lower case letters, digits and '-')" $tn) }}
+{{- end }}
+{{- if eq $tn "admin" }}
+{{- fail "tenants: \"admin\" is reserved for the administrators' accounts (admins)" }}
 {{- end }}
 {{- $ns := $t.namespace | default (printf "%s%s" $d.namespacePrefix $tn) }}
 {{- if or (eq $ns $acctNs) (eq $ns $.Release.Namespace) }}

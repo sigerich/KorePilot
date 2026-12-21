@@ -36,17 +36,65 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- range $t := .Values.tenants }}{{- range $u := $t.users | default list }}
 {{- with include "korepilot.userEmail" $u }}{{- $_ := set $out . (printf "%s-%s" $t.name (include "korepilot.userName" $u)) }}{{- end }}
 {{- end }}{{- end }}
+{{- if .Values.passwordLogin.admin }}{{- range $u := .Values.admins | default list }}
+{{- with include "korepilot.userEmail" $u }}{{- $_ := set $out . (printf "admin-%s" (include "korepilot.userName" $u)) }}{{- end }}
+{{- end }}{{- end }}
 {{- toJson $out }}
 {{- end -}}
 
-{{- /* Accounts that may sign in with a password: every tenant user, and the administrators' account if asked. JSON list. */ -}}
+{{- /* Accounts that may sign in with a password: every tenant user, and the administrators' accounts if asked. JSON list. */ -}}
 {{- define "korepilot.passwordAccounts" -}}
 {{- $out := list }}
 {{- range $t := .Values.tenants }}{{- range $u := $t.users | default list }}{{- $out = append $out (printf "%s-%s" $t.name (include "korepilot.userName" $u)) }}{{- end }}{{- end }}
-{{- if and .Values.passwordLogin.admin .Values.loginAccount.create }}{{- $out = append $out .Values.loginAccount.name }}{{- end }}
+{{- if .Values.passwordLogin.admin }}
+{{- range $u := .Values.admins | default list }}{{- $out = append $out (printf "admin-%s" (include "korepilot.userName" $u)) }}{{- end }}
+{{- if .Values.loginAccount.create }}{{- $out = append $out .Values.loginAccount.name }}{{- end }}
+{{- end }}
 {{- toJson $out }}
 {{- end -}}
 
 {{- define "korepilot.loginHint" -}}
 kubectl create token {{ .Values.loginAccount.name }} -n {{ .Release.Namespace }} --duration={{ .Values.sessionTTL }}
+{{- end -}}
+
+
+{{- /* Cluster-wide reads of the Nodes, Network and Storage pages, the VM wizard and the Kubernetes side; with
+       the workloads switches given ({view, logs, operate}). Rules of a ClusterRole. */ -}}
+{{- define "korepilot.viewerRules" -}}
+- apiGroups: [""]
+  resources: [nodes, pods, events, services]
+  verbs: [get, list, watch]
+- apiGroups: [storage.k8s.io]
+  resources: [storageclasses]
+  verbs: [get, list]
+- apiGroups: [metrics.k8s.io]
+  resources: [nodes]
+  verbs: [get, list]
+# Instance types page and VM sizes: common-instancetypes deployed by virt-operator
+- apiGroups: [instancetype.kubevirt.io]
+  resources: [virtualmachineclusterinstancetypes, virtualmachineclusterpreferences]
+  verbs: [get, list, watch]
+{{- if .view }}
+# Kubernetes side: workloads of every namespace
+- apiGroups: [""]
+  resources: [namespaces]
+  verbs: [get, list]
+- apiGroups: [apps]
+  resources: [deployments, statefulsets, daemonsets]
+  verbs: [get, list, watch]
+- apiGroups: [batch]
+  resources: [jobs, cronjobs]
+  verbs: [get, list, watch]
+{{- end }}
+{{- if .logs }}
+- apiGroups: [""]
+  resources: [pods/log]
+  verbs: [get]
+{{- end }}
+{{- if .operate }}
+# restart = patch the pod template, scale = patch the scale subresource
+- apiGroups: [apps]
+  resources: [deployments, statefulsets, daemonsets, deployments/scale, statefulsets/scale]
+  verbs: [get, patch]
+{{- end }}
 {{- end -}}

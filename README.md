@@ -106,7 +106,7 @@ permissions of its own (unless [password sign-in](#password-sign-in) is on); it 
 the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.18      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.19      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -119,7 +119,7 @@ Outside a cluster the same mode runs with `./korepilot -mode token -api-server h
 The chart is also published as an OCI artifact, so a cluster can be installed without this repository:
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.18 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.19 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -136,6 +136,7 @@ Chart values (`deploy/helm/korepilot/values.yaml`):
 | `loginAccount.workloads.view` | `true` | scoped roles: read Deployments, StatefulSets, DaemonSets, Jobs, CronJobs in every namespace |
 | `loginAccount.workloads.logs` | `false` | also read every pod's logs (may hold sensitive data) |
 | `loginAccount.workloads.operate` | `false` | also restart and scale; this is `patch` on these workloads cluster-wide, so for administrators only |
+| `admins` | `[]` | administrators with accounts of their own: every page, VMs in every namespace (see [Administrators](#administrators)) |
 | `tenants` | `[]` | one namespace per tenant, with its quota and users (see [Tenants](#tenants)) |
 | `tenantDefaults.namespacePrefix` | `tenant-` | a tenant's namespace is this + its name, unless it sets `namespace` |
 | `tenantDefaults.createNamespace` | `true` | create tenant namespaces (kept on uninstall); `false` when they exist |
@@ -151,6 +152,23 @@ Chart values (`deploy/helm/korepilot/values.yaml`):
 | `secureCookie` | `true` | always mark the session cookie `Secure` (TLS ends at a proxy in front) |
 | `sessionTTL` | `12h` | how long the browser keeps the token (the token's own expiry still applies) |
 | `ingress.enabled` / `ingress.tls` | off | alternative to Envoy; use TLS |
+
+### Administrators
+
+`loginAccount` is one shared administrator account. To give administrators accounts of their own:
+
+```yaml
+admins:
+  - { email: jane@example.com }   # account admin-jane-example-com
+  - { name: bob }                 # account admin-bob
+```
+
+- They get every page (nodes, the Kubernetes side with logs, restart and scale, metrics) and VMs, disks and
+  snapshots in every namespace: the sidebar has a *VM namespace* picker, which starts on
+  `loginAccount.vmNamespace` and is remembered in the browser. Whoever may create VMs in any namespace can run
+  them with any ServiceAccount, so this is in practice a cluster administrator.
+- With `passwordLogin.admin: true` they sign in with their email (or account name) and a password, like tenant
+  users; otherwise with a token (`kubectl create token admin-bob -n korepilot`).
 
 ### Tenants
 
@@ -214,7 +232,8 @@ make password ACCOUNT=acme-alice DELETE=1   # removes it
   valid for `sessionTTL`. From there the session is the same as with a pasted token: the user's own RBAC.
 - For that, and only that, the pod gets its own ServiceAccount token: it may `get` that one Secret and `create`
   `serviceaccounts/token` for the tenant accounts the chart lists (`resourceNames`). Whoever takes over the
-  pod can act as any tenant user, never as an administrator unless `passwordLogin.admin` is set.
+  pod can act as any tenant user, never as an administrator unless `passwordLogin.admin` is set (then it may also
+  issue tokens of `admins` and `loginAccount`).
 - Five wrong passwords lock the account for 15 minutes (per pod). Unknown usernames take as long to refuse as
   known ones. Use TLS in front: the password crosses the network once per sign-in.
 

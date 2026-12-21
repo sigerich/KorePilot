@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { IconCamera, IconClock, IconCpu, IconCube, IconDisk, IconImage, IconLayers, IconMenu, IconNetwork, IconPlus, IconMonitor, IconSearch, IconServer, IconX } from './Icons';
-import { R, useWatchList } from './k8s';
+import { k8s, R, resPath, useWatchList } from './k8s';
 import { NAD, NetPol, NetworkView, Service } from './Network';
 import { Node, NodeDetail, NodeLink, NodesList } from './Nodes';
 import { Serial } from './Serial';
@@ -74,10 +74,18 @@ function Console() {
   const qc = useQueryClient();
   const ctxs = useQuery(contextsQuery);
   const [ctx, setCtx] = useState<string>();
-  // Every VM lives in one namespace, set on the backend (-vm-namespace, Helm loginAccount.vmNamespace), or the
-  // signed-in tenant account's own (scoped): no picker. Tenant users don't see nodes or the Kubernetes side.
-  const ns = ctxs.data?.vmNamespace || 'korepilot-vms';
+  // The VM pages show one namespace. A tenant user (scoped) gets their tenant's, with no picker, and doesn't see
+  // nodes or the Kubernetes side. Anyone else starts on the backend's (-vm-namespace, Helm loginAccount.vmNamespace)
+  // and, when allowed to list namespaces, picks another in the sidebar (remembered in this browser).
   const scoped = !!ctxs.data?.auth?.scoped;
+  const [pickedNs, setPickedNs] = useState(() => restore('vmns'));
+  const ns = (!scoped && pickedNs) || ctxs.data?.vmNamespace || 'korepilot-vms';
+  const nsList = useQuery({
+    queryKey: ['namespaces', ctx],
+    enabled: !!ctx && !scoped,
+    retry: false,
+    queryFn: () => k8s<{ items: { metadata: { name: string } }[] }>(ctx!, resPath(R.namespaces)).then((l) => l.items.map((n) => n.metadata.name)),
+  });
   const [term, setTerm] = useState<{ ns: string; name: string; kind: TermKind }>();
   const asked = useRoute();
   // a tenant user following an old link to the nodes or the Kubernetes side lands on the VM list
@@ -161,6 +169,24 @@ function Console() {
             <option key={c.name} value={c.name}>{c.name}</option>
           ))}
         </select>
+
+        {!scoped && side === 'virt' && nsList.data && (
+          <>
+            <div className="side-head">{t('VM namespace')}</div>
+            <select
+              className="side-select"
+              value={ns}
+              onChange={(e) => {
+                setPickedNs(e.target.value);
+                persist('vmns', e.target.value);
+                if (route.view === 'vm') location.hash = '#/'; // that VM is in the namespace left behind
+              }}
+            >
+              {!nsList.data.includes(ns) && <option value={ns}>{ns}</option>}
+              {nsList.data.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </>
+        )}
 
         {!scoped && (
           <nav className="side-seg" aria-label={t('View')}>

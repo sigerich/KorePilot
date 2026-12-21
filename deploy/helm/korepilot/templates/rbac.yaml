@@ -26,45 +26,7 @@ kind: ClusterRole
 metadata:
   name: {{ $name }}-viewer
   labels: {{- include "korepilot.labels" . | nindent 4 }}
-rules:
-  - apiGroups: [""]
-    resources: [nodes, pods, events, services]
-    verbs: [get, list, watch]
-  - apiGroups: [storage.k8s.io]
-    resources: [storageclasses]
-    verbs: [get, list]
-  - apiGroups: [metrics.k8s.io]
-    resources: [nodes]
-    verbs: [get, list]
-  # Instance types page and VM sizes: common-instancetypes deployed by virt-operator
-  - apiGroups: [instancetype.kubevirt.io]
-    resources: [virtualmachineclusterinstancetypes, virtualmachineclusterpreferences]
-    verbs: [get, list, watch]
-  {{- with .Values.loginAccount.workloads }}
-  {{- if .view }}
-  # Kubernetes side: workloads of every namespace
-  - apiGroups: [""]
-    resources: [namespaces]
-    verbs: [get, list]
-  - apiGroups: [apps]
-    resources: [deployments, statefulsets, daemonsets]
-    verbs: [get, list, watch]
-  - apiGroups: [batch]
-    resources: [jobs, cronjobs]
-    verbs: [get, list, watch]
-  {{- end }}
-  {{- if .logs }}
-  - apiGroups: [""]
-    resources: [pods/log]
-    verbs: [get]
-  {{- end }}
-  {{- if .operate }}
-  # restart = patch the pod template, scale = patch the scale subresource
-  - apiGroups: [apps]
-    resources: [deployments, statefulsets, daemonsets, deployments/scale, statefulsets/scale]
-    verbs: [get, patch]
-  {{- end }}
-  {{- end }}
+rules: {{- include "korepilot.viewerRules" .Values.loginAccount.workloads | nindent 2 }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

@@ -26,6 +26,8 @@ list at the top of the sidebar.
 
 ### Finding your way
 
+- Administrators pick the namespace of the VM pages in **VM namespace**, at the top of the sidebar; the
+  browser remembers it.
 - The switch at the top of the sidebar goes between **Virtualization** (VMs) and **[Kubernetes](#kubernetes)**
   (Deployments, Pods…).
 - On the virtualization side, the **sidebar** lists the pages: *Virtual machines* and *Snapshots* (workloads), then *Nodes*, *Network*,

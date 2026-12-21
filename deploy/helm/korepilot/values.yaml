@@ -46,6 +46,13 @@ loginAccount:
     # StatefulSet or DaemonSet anywhere (its image, its service account…). Give it to administrators only.
     operate: false
 
+# Administrators, each with an account of their own (admin-<name>, in the accounts namespace): every page of
+# KorePilot, VMs in every namespace (a namespace picker in the sidebar), workloads with logs, restart and scale.
+# Being able to create VMs in any namespace is in practice the power of a cluster administrator.
+admins: []
+#  - email: jane@example.com     # account admin-jane-example-com; signs in with the email (passwordLogin.admin)
+#  - name: bob                   # account admin-bob
+
 # Tenants (IaaS): each gets its own namespace for its VMs, disks and snapshots, a quota, and users who sign in
 # with a token of their own ServiceAccount: `kubectl create token <tenant>-<user> -n <accounts namespace>`.
 # Users see nothing of other tenants: no nodes, no other namespace, no Prometheus. loginAccount above is the
@@ -83,8 +90,9 @@ tenantDefaults:
 # Secret and to issue tokens of the listed accounts; the session itself still runs with the user's token.
 passwordLogin:
   enabled: false
-  # Also let loginAccount sign in with a password. KorePilot could then issue administrator tokens: whoever takes
-  # over its pod gets the administrators' rights. Needs the default accounts namespace.
+  # Also let administrators (admins, and loginAccount) sign in with a password. KorePilot could then issue
+  # administrator tokens: whoever takes over its pod gets the administrators' rights. loginAccount needs the
+  # default accounts namespace.
   admin: false
 
 # Disk images uploaded through the UI (Images page), kept on a PVC and served to CDI's http importer

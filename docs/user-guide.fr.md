@@ -27,6 +27,8 @@ Choisissez le cluster dans la liste en haut de la barre latérale.
 
 ### Se repérer
 
+- Les administrateurs choisissent le namespace des pages VM dans **Namespace des VM**, en haut de la barre
+  latérale ; le navigateur s'en souvient.
 - Le sélecteur en haut de la barre latérale passe de **Virtualisation** (les VM) à **[Kubernetes](#kubernetes)**
   (Deployments, Pods…).
 - Côté virtualisation, la **barre latérale** liste les pages : *Machines virtuelles* et *Instantanés* (charges de travail), puis

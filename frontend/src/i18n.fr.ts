@@ -584,6 +584,7 @@ export const fr: Record<string, string> = {
   'Sign in with an email and password': 'Se connecter avec un email et un mot de passe',
   'Sign in with a token instead': 'Se connecter plutôt avec un jeton',
   'Email or username': 'Email ou identifiant',
+  'VM namespace': 'Namespace des VM',
   'Your administrator gives you your password.': 'Votre administrateur vous donne votre mot de passe.',
   // DataVolume dialog: clone an existing DataVolume
   'Size must be at least that of the DataVolume ({n} GiB)': 'La taille doit être au moins celle du DataVolume ({n} GiB)',
