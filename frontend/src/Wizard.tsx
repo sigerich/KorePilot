@@ -15,10 +15,12 @@ import { sourceDefaults, storedName, useImages } from './images';
 import { Field, HelpLink } from './ui';
 import type { InstanceType, Preference } from './InstanceTypes';
 import { t, tOpt } from './i18n';
+import { parseTags, tagLabels, tagsOf, tagText } from './tags';
 
 type Source = DvSourceKind | 'dv'; // dv = an existing DataVolume, cloned or attached as is
 type Form = {
   name: string;
+  tags: string; // as typed: "web, env=prod" (tags.ts)
   runStrategy: string;
   cores: number;
   memGi: number;
@@ -63,6 +65,7 @@ type Form = {
 
 const DEFAULTS: Form = {
   name: '',
+  tags: '',
   runStrategy: 'Always',
   cores: 20,
   memGi: 72,
@@ -208,6 +211,7 @@ export function fromVm(vm: VM, vms: VM[]): Form {
   return {
     ...DEFAULTS,
     name: nextName(vms, vm.metadata.name.replace(/\d+$/, '')),
+    tags: tagsOf(vm).map(tagText).join(', '),
     runStrategy: vm.spec?.runStrategy ?? DEFAULTS.runStrategy,
     cores: d.cpu?.cores ?? DEFAULTS.cores,
     memGi: Math.round((bytes(d.memory?.guest) ?? DEFAULTS.memGi * 2 ** 30) / 2 ** 30),
@@ -317,7 +321,11 @@ export function manifests(f: Form, ns: string, x: Extra = {}): object[] {
   docs.push({
     apiVersion: 'kubevirt.io/v1',
     kind: 'VirtualMachine',
-    metadata: { name: f.name, namespace: ns },
+    metadata: {
+      name: f.name,
+      namespace: ns,
+      ...(parseTags(f.tags).tags.length ? { labels: tagLabels(parseTags(f.tags).tags) } : {}),
+    },
     spec: {
       runStrategy: f.runStrategy,
       ...(f.size ? { instancetype: ref(f.size, false) } : {}),
@@ -553,6 +561,7 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
     0: [
       !NAME_RE.test(f.name) && t('Name: lowercase letters, digits and dashes, starting and ending with a letter or digit'),
       vms.some((v) => v.metadata.name === f.name) && t('A VM named {name} already exists', { name: f.name }),
+      ...parseTags(f.tags).bad.map((b) => t('Not a valid tag: {tag} (letters, digits, - _ . ; key=value or a single word)', { tag: b })),
     ].filter(Boolean) as string[],
     1: [
       !f.size && f.cores < 1 && t('At least 1 core'),
@@ -688,6 +697,9 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
                   <input value={f.name} onChange={txt('name')} autoFocus />
                 </Field>
                 <Field label={t('Namespace')}><input value={ns} disabled /></Field>
+                <Field label={t('Tags')} wide hint={t('Comma-separated, e.g. web, env=prod. Filter the VM list by them; stored as labels tags.korepilot.io/…')}>
+                  <input value={f.tags} onChange={txt('tags')} placeholder="web, env=prod" spellCheck={false} />
+                </Field>
                 <Field label={t('Run strategy')} hint={tOpt({
                   Always: 'Started now and kept running (restarted if it stops or crashes)',
                   Halted: 'Created stopped; start it later',

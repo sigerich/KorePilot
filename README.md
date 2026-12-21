@@ -106,7 +106,7 @@ permissions of its own (unless [password sign-in](#password-sign-in) is on); it 
 the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.20      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.21      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -119,7 +119,7 @@ Outside a cluster the same mode runs with `./korepilot -mode token -api-server h
 The chart is also published as an OCI artifact, so a cluster can be installed without this repository:
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.20 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.21 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -275,6 +275,7 @@ user's token).
 | `frontend/src/App.tsx` | shell, hash routes, sidebar, context picker (one VM namespace for now), VM table, YAML drawer, auth wrapper |
 | `frontend/src/VmDetail.tsx`, `actions.tsx`, `VmProfile.tsx` | VM page, VM actions, change profile / size |
 | `frontend/src/Wizard.tsx` | create / clone VM |
+| `frontend/src/tags.ts` | VM tags: labels `tags.korepilot.io/<key>`, parsed from "web, env=prod" |
 | `frontend/src/InstanceTypes.tsx` | instancetypes and preferences |
 | `frontend/src/Storage.tsx`, `Images.tsx`, `images.ts` | DataVolumes and PVCs tabs, image store |
 | `frontend/src/Snapshots.tsx` | snapshots and restores |

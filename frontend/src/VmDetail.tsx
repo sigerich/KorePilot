@@ -11,6 +11,7 @@ import { ChangeProfile } from './VmProfile';
 import { q } from './prom';
 import { age, bytes, Condition, devicesOf, fmtBytes, RUN_STRATEGY_HELP, runStrategy, sizing, tone, vcpus, VM, VMI } from './vm';
 import { t } from './i18n';
+import { tagsOf, tagText } from './tags';
 
 
 type GuestInfo = {
@@ -179,6 +180,11 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
           <KV rows={[
             [t('Status'), <span className={`pill ${tone(st)}`}>{st}</span>],
             [t('Ready'), vm.status?.ready ? t('Yes') : t('No')],
+            [t('Tags'), tagsOf(vm).length ? (
+              <span className="tag-list">
+                {tagsOf(vm).map((g) => <span key={g.key} className="chip tag-chip">{tagText(g)}</span>)}
+              </span>
+            ) : undefined],
             [t('Run strategy'), rs && <span>{rs}{RUN_STRATEGY_HELP[rs] && <span className="muted"> · {t(RUN_STRATEGY_HELP[rs])}</span>}</span>],
             [t('Node'), vmi?.status?.nodeName && <a className="link" href={`#/node/${encodeURIComponent(vmi.status.nodeName)}`}>{vmi.status.nodeName}</a>],
             [t('Running for'), runningSince && <span title={runningSince}>{age(runningSince)}</span>],

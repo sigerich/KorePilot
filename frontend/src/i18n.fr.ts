@@ -37,6 +37,17 @@ export const fr: Record<string, string> = {
   VMs: 'VM',
   'Is KubeVirt installed on this cluster?': 'KubeVirt est-il installé sur ce cluster ?',
   'No VirtualMachines matching “{q}”.': 'Aucune VirtualMachine ne correspond à « {q} ».',
+  // VM tags (tags.ts)
+  Tags: 'Tags',
+  Tag: 'Tag',
+  'All tags': 'Tous les tags',
+  'No VirtualMachines tagged “{tag}”{q}.': 'Aucune VirtualMachine avec le tag « {tag} »{q}.',
+  'Show every VM': 'Afficher toutes les VM',
+  'Show only VMs tagged {tag}': 'N’afficher que les VM avec le tag {tag}',
+  'Comma-separated, e.g. web, env=prod. Filter the VM list by them; stored as labels tags.korepilot.io/…':
+    'Séparés par des virgules, par ex. web, env=prod. Ils filtrent la liste des VM ; stockés en labels tags.korepilot.io/…',
+  'Not a valid tag: {tag} (letters, digits, - _ . ; key=value or a single word)':
+    'Tag invalide : {tag} (lettres, chiffres, - _ . ; clé=valeur ou un seul mot)',
   'No VirtualMachines.': 'Aucune VirtualMachine.',
   '{n} VM': '{n} VM',
   '{n} VMs': '{n} VM',

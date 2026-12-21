@@ -47,6 +47,10 @@ The VM list shows each VM's name, status, vCPUs, memory, the node it runs on, it
 strategy. A chip next to the name shows GPUs or other host devices (e.g. `GPU L40S`). Click a name to open the
 [VM page](#vm).
 
+**Tags** (e.g. `web`, `env=prod`), given when [creating the VM](#new-vm), show as chips next to its name. Pick one
+in the tag list at the top right, or click a tag chip, to see only the VMs that carry it; click it again, or pick
+*All tags*, to see them all.
+
 The buttons at the end of a row act on that VM: **Start** (or **Unpause**), **Console** and **VNC** when it is
 running, and **⋯** for the rest. The same actions are on the VM page.
 
@@ -131,6 +135,9 @@ under a field says what is wrong. You can go back to any finished step.
      means a Linux VM set up by the wizard (virtio disks and network card, cloud-init).
    - **Name**: lowercase letters, digits and dashes. The disks are named after it (VM `web1`: disks `web1-root`,
      `web1-data`).
+   - **Tags**: optional, separated by commas: a word (`web`) or `key=value` (`env=prod`). Letters, digits, `-`,
+     `_` and `.`. The VM list filters by them. *Copy of …* copies them too. They are Kubernetes labels
+     `tags.korepilot.io/…`, so `kubectl get vm -l tags.korepilot.io/env=prod` finds them as well.
    - **Run strategy**, **Eviction strategy** (what happens when its node is drained), **Shutdown grace** (seconds
      for a clean shutdown before the VM is killed).
 2. **Compute**

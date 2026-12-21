@@ -17,6 +17,7 @@ import { Vnc } from './Vnc';
 import { Wizard } from './Wizard';
 import { KIND_LIST, KINDS, parseWorkload, WorkloadsView } from './Workloads';
 import { HelpLink, ThemeSwitch, YamlDrawer } from './ui';
+import { hasTag, tagsOf, tagText } from './tags';
 
 // the user guide (and its Markdown) is its own chunk, loaded on first visit
 const HelpView = lazy(() => import('./Help'));
@@ -94,6 +95,7 @@ function Console() {
   const [yamlOf, setYamlOf] = useState<VM>();
   const [err, setErr] = useState<string>();
   const [vmFilter, setVmFilter] = useState('');
+  const [tagFilter, setTagFilter] = useState(''); // "web" or "env=prod"; '' = every VM
   const [navOpen, setNavOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const about = useAbout();
@@ -142,7 +144,9 @@ function Console() {
     return m;
   }, [vmis.data]);
 
-  const vmShown = (vms.data?.items ?? []).filter((v) => v.metadata.name.toLowerCase().includes(vmFilter.toLowerCase()));
+  const vmShown = (vms.data?.items ?? []).filter((v) => v.metadata.name.toLowerCase().includes(vmFilter.toLowerCase()) && (!tagFilter || hasTag(v, tagFilter)));
+  // every tag on the namespace's VMs, for the tag filter
+  const allTags = useMemo(() => [...new Set((vms.data?.items ?? []).flatMap((v) => tagsOf(v).map(tagText)))].sort(), [vms.data]);
 
 
 
@@ -388,6 +392,13 @@ function Console() {
                 <IconSearch />
                 <input placeholder={t('Filter VMs')} value={vmFilter} onChange={(e) => setVmFilter(e.target.value)} />
               </label>
+              {(allTags.length > 0 || tagFilter) && (
+                <select className="ns-select" aria-label={t('Tag')} value={tagFilter} onChange={(e) => setTagFilter(e.target.value)}>
+                  <option value="">{t('All tags')}</option>
+                  {tagFilter && !allTags.includes(tagFilter) && <option value={tagFilter}>{tagFilter}</option>}
+                  {allTags.map((g) => <option key={g} value={g}>{g}</option>)}
+                </select>
+              )}
               <button className="btn btn-primary" onClick={() => (location.hash = '#/new')} disabled={!ctx}><IconPlus /> {t('New VM')}</button>
             </div>
           </div>
@@ -407,7 +418,11 @@ function Console() {
             ) : vmShown.length === 0 ? (
               <div className="state">
                 <IconServer width={28} height={28} />
-                <p>{vmFilter ? t('No VirtualMachines matching “{q}”.', { q: vmFilter }) : t('No VirtualMachines.')}</p>
+                <p>
+                  {tagFilter
+                    ? t('No VirtualMachines tagged “{tag}”{q}.', { tag: tagFilter, q: vmFilter ? ` · “${vmFilter}”` : '' })
+                    : vmFilter ? t('No VirtualMachines matching “{q}”.', { q: vmFilter }) : t('No VirtualMachines.')}
+                </p>
               </div>
             ) : (
               <table className="objects">
@@ -436,6 +451,16 @@ function Console() {
                             <IconServer />
                             <span className="truncate">{v.metadata.name}</span>
                           </button>
+                          {tagsOf(v).map((g) => (
+                            <button
+                              key={g.key}
+                              className={`chip tag-chip ${tagFilter === tagText(g) ? 'active' : ''}`}
+                              title={tagFilter === tagText(g) ? t('Show every VM') : t('Show only VMs tagged {tag}', { tag: tagText(g) })}
+                              onClick={() => setTagFilter(tagFilter === tagText(g) ? '' : tagText(g))}
+                            >
+                              {tagText(g)}
+                            </button>
+                          ))}
                           {devicesOf(v, vmi).map((x) => (
                             <span key={x.kind + x.resource} className="chip dev-chip" title={`${x.kind === 'gpu' ? 'GPU' : t('Host device')} · ${x.count}× ${x.resource}`}>
                               {x.kind === 'gpu' ? 'GPU ' : ''}{devLabel(x)}

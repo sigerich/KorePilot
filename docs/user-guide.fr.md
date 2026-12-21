@@ -48,6 +48,10 @@ La liste des VM affiche pour chacune son nom, son état, ses vCPU, sa mémoire, 
 adresse IP et sa stratégie d'exécution. Une étiquette à côté du nom signale les GPU ou autres périphériques de
 l'hôte (par ex. `GPU L40S`). Cliquez sur un nom pour ouvrir la [page de la VM](#vm).
 
+Les **tags** (par ex. `web`, `env=prod`), donnés à la [création de la VM](#new-vm), s'affichent à côté de son nom.
+Choisissez-en un dans la liste des tags en haut à droite, ou cliquez sur un tag, pour ne voir que les VM qui le
+portent ; cliquez-le à nouveau, ou choisissez *Tous les tags*, pour les revoir toutes.
+
 Les boutons en fin de ligne agissent sur la VM : **Démarrer** (ou **Reprendre**), **Console** et **VNC** quand
 elle tourne, et **⋯** pour le reste. Les mêmes actions sont sur la page de la VM.
 
@@ -135,6 +139,9 @@ terminée.
      d'autres réglages. *Aucun* signifie une VM Linux configurée par l'assistant (disques et carte réseau virtio,
      cloud-init).
    - **Nom** : lettres minuscules, chiffres et tirets. Les disques prennent ce nom (VM `web1` : disques `web1-root`, `web1-data`).
+   - **Tags** : facultatifs, séparés par des virgules : un mot (`web`) ou `clé=valeur` (`env=prod`). Lettres,
+     chiffres, `-`, `_` et `.`. La liste des VM se filtre par eux. *Copie de …* les reprend aussi. Ce sont des
+     labels Kubernetes `tags.korepilot.io/…` : `kubectl get vm -l tags.korepilot.io/env=prod` les trouve aussi.
    - **Stratégie d'exécution**, **Stratégie d'éviction** (ce qui se passe quand son nœud est vidé), **Délai
      d'arrêt** (secondes pour un arrêt propre avant que la VM soit tuée).
 2. **Calcul**
