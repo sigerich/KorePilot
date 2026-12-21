@@ -19,8 +19,9 @@ Quand KorePilot tourne dans le cluster, il demande d'abord de vous connecter :
   échoue avec `403 Forbidden`, votre jeton n'autorise pas cette action.
 - Le navigateur garde la session jusqu'à l'expiration du jeton ou jusqu'à **Se déconnecter**, en bas de la
   barre latérale. Après cinq mots de passe erronés, votre compte est bloqué 15 minutes.
-- Si votre compte appartient à un locataire (tenant), vous ne voyez que votre namespace : ni page *Nœuds*, ni
-  côté Kubernetes.
+- Si votre compte appartient à un locataire (tenant), vous ne voyez que votre namespace : pas de page *Nœuds*, et le
+  côté Kubernetes montre ce namespace. Les boutons que votre compte ne peut pas utiliser (*Journaux*, *Redémarrer*,
+  *Mettre à l’échelle*) y sont grisés.
 
 Quand KorePilot tourne sur votre propre ordinateur, il n'y a pas de connexion : il utilise votre kubeconfig.
 Choisissez le cluster dans la liste en haut de la barre latérale.

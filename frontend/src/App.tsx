@@ -74,8 +74,8 @@ function Console() {
   const qc = useQueryClient();
   const ctxs = useQuery(contextsQuery);
   const [ctx, setCtx] = useState<string>();
-  // The VM pages show one namespace. A tenant user (scoped) gets their tenant's, with no picker, and doesn't see
-  // nodes or the Kubernetes side. Anyone else starts on the backend's (-vm-namespace, Helm loginAccount.vmNamespace)
+  // The VM pages show one namespace. A tenant user (scoped) gets their tenant's, with no picker, doesn't see
+  // nodes, and sees the Kubernetes side of that namespace only. Anyone else starts on the backend's (-vm-namespace, Helm loginAccount.vmNamespace)
   // and, when allowed to list namespaces, picks another in the sidebar (remembered in this browser).
   const scoped = !!ctxs.data?.auth?.scoped;
   const [pickedNs, setPickedNs] = useState(() => restore('vmns'));
@@ -88,8 +88,8 @@ function Console() {
   });
   const [term, setTerm] = useState<{ ns: string; name: string; kind: TermKind }>();
   const asked = useRoute();
-  // a tenant user following an old link to the nodes or the Kubernetes side lands on the VM list
-  const route: Route = scoped && (asked.view === 'nodes' || asked.view === 'node' || asked.view === 'k8s') ? { view: 'vms' } : asked;
+  // a tenant user following an old link to the nodes lands on the VM list
+  const route: Route = scoped && (asked.view === 'nodes' || asked.view === 'node') ? { view: 'vms' } : asked;
   const selected = route.view === 'vm' ? route.name : undefined;
   const [yamlOf, setYamlOf] = useState<VM>();
   const [err, setErr] = useState<string>();
@@ -188,12 +188,10 @@ function Console() {
           </>
         )}
 
-        {!scoped && (
-          <nav className="side-seg" aria-label={t('View')}>
-            <a className={side === 'virt' ? 'active' : ''} aria-current={side === 'virt'} href="#/">{t('Virtualization')}</a>
-            <a className={side === 'k8s' ? 'active' : ''} aria-current={side === 'k8s'} href="#/k8s/deployments">Kubernetes</a>
-          </nav>
-        )}
+        <nav className="side-seg" aria-label={t('View')}>
+          <a className={side === 'virt' ? 'active' : ''} aria-current={side === 'virt'} href="#/">{t('Virtualization')}</a>
+          <a className={side === 'k8s' ? 'active' : ''} aria-current={side === 'k8s'} href="#/k8s/deployments">Kubernetes</a>
+        </nav>
 
         {side === 'k8s' ? (
         <>
@@ -313,7 +311,7 @@ function Console() {
             <HelpView topic={route.name} />
           </Suspense>
         ) : route.view === 'k8s' ? (
-          ctx ? <WorkloadsView ctx={ctx} route={route.name} vmNs={ns} /> : <div className="state"><p>{t('Loading…')}</p></div>
+          ctx ? <WorkloadsView ctx={ctx} route={route.name} vmNs={ns} fixedNs={scoped ? ns : undefined} /> : <div className="state"><p>{t('Loading…')}</p></div>
         ) : route.view === 'snapshots' && ctx ? (
           <SnapshotsView
             ctx={ctx}

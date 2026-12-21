@@ -106,7 +106,7 @@ permissions of its own (unless [password sign-in](#password-sign-in) is on); it 
 the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.19      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.20      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -119,7 +119,7 @@ Outside a cluster the same mode runs with `./korepilot -mode token -api-server h
 The chart is also published as an OCI artifact, so a cluster can be installed without this repository:
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.19 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.20 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -193,8 +193,10 @@ kubectl create token acme-alice -n korepilot --duration=12h   # alice's sign-in 
 ```
 
 - Roles: `korepilot-vm-operator` and `korepilot-vm-viewer` are ClusterRoles bound in the tenant's namespace only
-  (the chart's own `loginAccount` uses `vm-operator` in `vmNamespace` too). Outside it, tenant users read only
-  storage classes and cluster instance types (`korepilot-tenant`): no nodes, no other namespace, no Prometheus.
+  (the chart's own `loginAccount` uses `vm-operator` in `vmNamespace` too). Both read the namespace's workloads
+  (Deployments, StatefulSets, DaemonSets, Jobs, CronJobs, Pods); operators also read pod logs. Outside it, tenant
+  users read only storage classes and cluster instance types (`korepilot-tenant`): no nodes, no other namespace,
+  no Prometheus.
 - The ServiceAccounts live in the accounts namespace (the release namespace by default), not in the tenant's:
   anyone who can create VMs or pods in a namespace can mount the tokens of its ServiceAccounts. They carry
   `korepilot.io/vm-namespace`, and each user may `get` their tenant's accounts to read it.
@@ -203,7 +205,7 @@ kubectl create token acme-alice -n korepilot --duration=12h   # alice's sign-in 
 - Tenant namespaces carry `helm.sh/resource-policy: keep`: dropping a tenant from the values or uninstalling the
   chart removes its accounts and bindings but never its VMs. Delete the namespace yourself when you mean it.
 - After sign-in, KorePilot reads the account's `korepilot.io/vm-namespace` with the user's own token and shows
-  that namespace; the Nodes page and the Kubernetes side are hidden. Other accounts (administrators, any other
+  that namespace; the Nodes page is hidden and the Kubernetes side shows that namespace only. Other accounts (administrators, any other
   token) see `loginAccount.vmNamespace`.
 - Revoke a user: remove them from the values (tokens of a deleted ServiceAccount stop working at once).
 - The image store is shared: every signed-in user sees all image names.

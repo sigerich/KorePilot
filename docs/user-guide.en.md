@@ -19,7 +19,8 @@ When KorePilot runs in the cluster, it first asks you to sign in:
   with `403 Forbidden`, your token is not allowed to do that.
 - The browser keeps you signed in until the token expires or you choose **Sign out** at the bottom of the
   sidebar. After five wrong passwords, your account is locked for 15 minutes.
-- If your account belongs to a tenant, you see your own namespace only: no *Nodes* page and no Kubernetes side.
+- If your account belongs to a tenant, you see your own namespace only: no *Nodes* page, and the Kubernetes side
+  shows that namespace. Buttons your account may not use (*Logs*, *Restart*, *Scale*) are greyed out there.
 
 When KorePilot runs on your own computer, there is no sign-in: it uses your kubeconfig. Pick the cluster in the
 list at the top of the sidebar.

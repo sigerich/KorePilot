@@ -176,9 +176,10 @@ function NsPicker({ ctx, value, onChange }: { ctx: string; value: string; onChan
   );
 }
 
-function WorkloadList({ ctx, kind }: { ctx: string; kind: Kind }) {
+function WorkloadList({ ctx, kind, fixedNs }: { ctx: string; kind: Kind; fixedNs?: string }) {
   const def = KINDS[kind];
-  const [ns, setNsState] = useState(() => localStorage.getItem(NS_KEY(ctx)) ?? '');
+  const [pickedNs, setNsState] = useState(() => localStorage.getItem(NS_KEY(ctx)) ?? '');
+  const ns = fixedNs ?? pickedNs; // a tenant user: their own namespace only
   const setNs = (v: string) => (setNsState(v), localStorage.setItem(NS_KEY(ctx), v));
   const [filter, setFilter] = useState('');
   const [withVms, setWithVms] = useState(false);
@@ -191,6 +192,7 @@ function WorkloadList({ ctx, kind }: { ctx: string; kind: Kind }) {
   const shown = all.filter((o) => (kind !== 'pods' || withVms || !vmOfPod(o))
     && (!q || o.metadata.name.toLowerCase().includes(q) || images(kind, o).some((i) => i.toLowerCase().includes(q))));
   const pods = kind === 'pods', cron = kind === 'cronjobs';
+  const canLogs = useCan(ctx, ns, 'get', KINDS.pods.res, '', 'log', pods);
 
   return (
     <div className="browser">
@@ -202,7 +204,7 @@ function WorkloadList({ ctx, kind }: { ctx: string; kind: Kind }) {
               <input type="checkbox" checked={withVms} onChange={(e) => setWithVms(e.target.checked)} /> {t('Show VM pods ({n})', { n: vmPods })}
             </label>
           )}
-          <NsPicker ctx={ctx} value={ns} onChange={setNs} />
+          {fixedNs ? <span className="tag mono" title={t('Namespace')}>{fixedNs}</span> : <NsPicker ctx={ctx} value={ns} onChange={setNs} />}
           <label className="search small">
             <IconSearch />
             <input placeholder={t('Filter by name or image')} value={filter} onChange={(e) => setFilter(e.target.value)} />
@@ -257,7 +259,13 @@ function WorkloadList({ ctx, kind }: { ctx: string; kind: Kind }) {
                   )}
                   {!pods && <td className="hide-sm mono muted wl-images" title={images(kind, o).join('\n')}>{images(kind, o).join(', ')}</td>}
                   <td className="col-num muted">{age(o.metadata.creationTimestamp)}</td>
-                  {pods && <td className="col-actions"><button className="btn btn-sm" onClick={() => setLogsOf(o)}>{t('Logs')}</button></td>}
+                  {pods && (
+                    <td className="col-actions">
+                      <button className="btn btn-sm" disabled={canLogs === false} title={canLogs === false ? t('Your token does not allow this') : undefined} onClick={() => setLogsOf(o)}>
+                        {t('Logs')}
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -419,6 +427,7 @@ function WorkloadDetail({ ctx, kind, ns, name, vmNs }: { ctx: string; kind: Kind
   });
   const canRestart = useCan(ctx, ns, 'patch', def.res, name, undefined, !!def.restart);
   const canScale = useCan(ctx, ns, 'patch', def.res, name, 'scale', !!def.scale);
+  const canLogs = useCan(ctx, ns, 'get', KINDS.pods.res, '', 'log', kind === 'pods' || child === 'pods');
 
   if (!o) {
     return (
@@ -454,7 +463,9 @@ function WorkloadDetail({ ctx, kind, ns, name, vmNs }: { ctx: string; kind: Kind
           <Pill s={workloadStatus(kind, o)} />
         </div>
         <div className="toolbar">
-          {kind === 'pods' && <button className="btn btn-sm" onClick={() => setLogsOf(o)}>{t('Logs')}</button>}
+          {kind === 'pods' && (
+            <button className="btn btn-sm" disabled={canLogs === false} title={canLogs === false ? denied : undefined} onClick={() => setLogsOf(o)}>{t('Logs')}</button>
+          )}
           {def.scale && <button className="btn btn-sm" disabled={canScale === false} title={canScale === false ? denied : undefined} onClick={() => setAction('scale')}><IconScale /> {t('Scale')}</button>}
           {def.restart && (
             <button
@@ -495,7 +506,7 @@ function WorkloadDetail({ ctx, kind, ns, name, vmNs }: { ctx: string; kind: Kind
         {child && (
           <Card title={KINDS[child].label} full>
             {kids.error ? <p className="err">{msg(kids.error)}</p>
-              : kids.data?.length ? <ChildTable kind={child} items={kids.data} onLogs={setLogsOf} />
+              : kids.data?.length ? <ChildTable kind={child} items={kids.data} onLogs={canLogs === false ? undefined : setLogsOf} />
                 : <p className="muted">{kids.isLoading ? t('Loading…') : t('none')}</p>}
           </Card>
         )}
@@ -692,10 +703,11 @@ function Logs({ ctx, pod, onClose }: { ctx: string; pod: KObj; onClose: () => vo
   );
 }
 
-export function WorkloadsView({ ctx, route, vmNs }: { ctx: string; route?: string; vmNs: string }) {
+/** fixedNs: a tenant user's namespace, the only one they may look at (no picker, no "All namespaces"). */
+export function WorkloadsView({ ctx, route, vmNs, fixedNs }: { ctx: string; route?: string; vmNs: string; fixedNs?: string }) {
   const w = parseWorkload(route);
   // keyed: filters, dialogs and the remembered namespace never carry over to another page or cluster
   return w.name
     ? <WorkloadDetail key={`${ctx}/${w.kind}/${w.ns}/${w.name}`} ctx={ctx} kind={w.kind} ns={w.ns!} name={w.name} vmNs={vmNs} />
-    : <WorkloadList key={`${ctx}/${w.kind}`} ctx={ctx} kind={w.kind} />;
+    : <WorkloadList key={`${ctx}/${w.kind}/${fixedNs ?? ''}`} ctx={ctx} kind={w.kind} fixedNs={fixedNs} />;
 }
