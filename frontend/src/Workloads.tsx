@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { t } from './i18n';
 import { IconChevron, IconClock, IconCode, IconCube, IconLayers, IconRefresh, IconScale, IconSearch, IconX } from './Icons';
-import { base, k8s, KObj, R, Res, resPath, unauthorized, useWatchList } from './k8s';
+import { base, k8s, KObj, R, Res, resPath, unauthorized, useCan, useWatchList } from './k8s';
 import { NodeLink } from './Nodes';
 import { Card, Field, HelpLink, KV, YamlDrawer } from './ui';
 import { age, Condition } from './vm';
@@ -291,21 +291,6 @@ export function selectorString(s?: { matchLabels?: Record<string, string>; match
   ].join(',');
 }
 
-/** May the signed-in user do this? undefined while asking, or when the cluster won't say. */
-function useCan(ctx: string, ns: string, verb: string, res: Res, name: string, sub?: string, enabled = true) {
-  return useQuery({
-    queryKey: ['can', ctx, ns, verb, res.plural, name, sub ?? ''],
-    enabled,
-    retry: false,
-    queryFn: () => k8s<{ status?: { allowed?: boolean } }>(ctx, '/apis/authorization.k8s.io/v1/selfsubjectaccessreviews', {
-      method: 'POST',
-      body: JSON.stringify({
-        apiVersion: 'authorization.k8s.io/v1', kind: 'SelfSubjectAccessReview',
-        spec: { resourceAttributes: { namespace: ns, verb, group: res.group, resource: res.plural, name, subresource: sub } },
-      }),
-    }).then((r) => r.status?.allowed ?? false),
-  }).data;
-}
 
 const patch = (ctx: string, path: string, body: unknown) =>
   k8s(ctx, path, { method: 'PATCH', headers: { 'Content-Type': 'application/merge-patch+json' }, body: JSON.stringify(body) });

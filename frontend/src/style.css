@@ -344,6 +344,10 @@ button.tag-chip { cursor: pointer; }
 button.tag-chip:hover, .tag-chip.active { border-color: var(--accent); }
 .tag-list { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .tag-list .tag-chip { margin-left: 0; }
+.tag-list .linkish { margin-left: 4px; }
+.tag-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tag-edit input { flex: 1 1 160px; min-width: 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--fg); font: inherit; }
+.tag-edit small { flex-basis: 100%; }
 .dev-chip { margin-left: 8px; white-space: nowrap; vertical-align: middle; }
 
 table.mini { width: 100%; border-collapse: collapse; }

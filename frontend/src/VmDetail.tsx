@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { FormEvent, useState } from 'react';
 import { IconChevron } from './Icons';
 import { TermKind, VmActions } from './actions';
-import { k8s } from './k8s';
+import { k8s, R, useCan } from './k8s';
 import { IconCamera } from './Icons';
 import { SnapshotTable, VMSnap } from './Snapshots';
 import { Card, KV, Usage, HelpLink } from './ui';
@@ -11,7 +11,7 @@ import { ChangeProfile } from './VmProfile';
 import { q } from './prom';
 import { age, bytes, Condition, devicesOf, fmtBytes, RUN_STRATEGY_HELP, runStrategy, sizing, tone, vcpus, VM, VMI } from './vm';
 import { t } from './i18n';
-import { tagsOf, tagText } from './tags';
+import { parseTags, TAG_PREFIX, tagLabels, tagsOf, tagText } from './tags';
 
 
 type GuestInfo = {
@@ -48,6 +48,60 @@ const condTone = (c: Condition) => {
   return ok ? 'live' : c.status === 'Unknown' ? 'warn' : 'down';
 };
 
+
+/** The VM's tags, editable in place by whoever may patch the VM (tags.ts: labels tags.korepilot.io/…). */
+function VmTags({ ctx, vm }: { ctx: string; vm: VM }) {
+  const ns = vm.metadata.namespace!, name = vm.metadata.name;
+  const tags = tagsOf(vm);
+  const can = useCan(ctx, ns, 'patch', R.vms, name);
+  const [text, setText] = useState<string>(); // undefined: not editing
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string>();
+  const parsed = parseTags(text ?? '');
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr(undefined);
+    try {
+      // merge patch: null removes a label; only tag labels are touched
+      const labels: Record<string, string | null> = Object.fromEntries(tags.map((g) => [TAG_PREFIX + g.key, null]));
+      Object.assign(labels, tagLabels(parsed.tags));
+      await k8s(ctx, `/apis/kubevirt.io/v1/namespaces/${encodeURIComponent(ns)}/virtualmachines/${encodeURIComponent(name)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/merge-patch+json' },
+        body: JSON.stringify({ metadata: { labels } }),
+      });
+      setText(undefined);
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (text === undefined) {
+    return (
+      <span className="tag-list">
+        {tags.length ? tags.map((g) => <span key={g.key} className="chip tag-chip">{tagText(g)}</span>) : <span className="muted">{t('None')}</span>}
+        {can !== false && (
+          <button className="linkish" onClick={() => setText(tags.map(tagText).join(', '))} title={t('Edit tags')}>{t('Edit')}</button>
+        )}
+      </span>
+    );
+  }
+  return (
+    <form className="tag-edit" onSubmit={save} onKeyDown={(e) => e.key === 'Escape' && setText(undefined)}>
+      <input value={text} onChange={(e) => setText(e.target.value)} placeholder="web, env=prod" spellCheck={false} autoFocus aria-label={t('Tags')} />
+      <button className="btn btn-sm btn-primary" disabled={busy || parsed.bad.length > 0}>{busy ? t('Saving…') : t('Save')}</button>
+      <button type="button" className="btn btn-sm" onClick={() => (setText(undefined), setErr(undefined))}>{t('Cancel')}</button>
+      {parsed.bad.length > 0 && (
+        <small className="err">{parsed.bad.map((b) => t('Not a valid tag: {tag} (letters, digits, - _ . ; key=value or a single word)', { tag: b })).join(' · ')}</small>
+      )}
+      {err && <small className="err">{err}</small>}
+    </form>
+  );
+}
 
 export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, onBack, onTerm, onYaml, onError }: {
   ctx: string;
@@ -180,11 +234,7 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
           <KV rows={[
             [t('Status'), <span className={`pill ${tone(st)}`}>{st}</span>],
             [t('Ready'), vm.status?.ready ? t('Yes') : t('No')],
-            [t('Tags'), tagsOf(vm).length ? (
-              <span className="tag-list">
-                {tagsOf(vm).map((g) => <span key={g.key} className="chip tag-chip">{tagText(g)}</span>)}
-              </span>
-            ) : undefined],
+            [t('Tags'), <VmTags ctx={ctx} vm={vm} />],
             [t('Run strategy'), rs && <span>{rs}{RUN_STRATEGY_HELP[rs] && <span className="muted"> · {t(RUN_STRATEGY_HELP[rs])}</span>}</span>],
             [t('Node'), vmi?.status?.nodeName && <a className="link" href={`#/node/${encodeURIComponent(vmi.status.nodeName)}`}>{vmi.status.nodeName}</a>],
             [t('Running for'), runningSince && <span title={runningSince}>{age(runningSince)}</span>],

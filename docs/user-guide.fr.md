@@ -48,7 +48,7 @@ La liste des VM affiche pour chacune son nom, son état, ses vCPU, sa mémoire, 
 adresse IP et sa stratégie d'exécution. Une étiquette à côté du nom signale les GPU ou autres périphériques de
 l'hôte (par ex. `GPU L40S`). Cliquez sur un nom pour ouvrir la [page de la VM](#vm).
 
-Les **tags** (par ex. `web`, `env=prod`), donnés à la [création de la VM](#new-vm), s'affichent à côté de son nom.
+Les **tags** (par ex. `web`, `env=prod`), donnés à la [création de la VM](#new-vm) ou sur la [page de la VM](#vm), s'affichent à côté de son nom.
 Choisissez-en un dans la liste des tags en haut à droite, ou cliquez sur un tag, pour ne voir que les VM qui le
 portent ; cliquez-le à nouveau, ou choisissez *Tous les tags*, pour les revoir toutes.
 
@@ -88,7 +88,8 @@ La stratégie d'exécution dit ce que fait Kubernetes quand la VM s'arrête :
 Ouvrez une VM depuis la liste pour tout voir d'elle, en cartes :
 
 - **Vue d'ensemble** : état, nœud, durée de fonctionnement, stratégie d'exécution, possibilité de **migration à
-  chaud** (et pourquoi si non), labels.
+  chaud** (et pourquoi si non), labels, et ses **tags** : **Modifier** les change (même format que dans
+  l'assistant ; **Échap** annule). Le lien n'apparaît que si votre compte peut modifier la VM.
 - **Calcul** : les vCPU et leur répartition, le modèle de CPU, la mémoire, les GPU et périphériques de l'hôte, la
   taille (instancetype) et le profil d'OS (preference). **Modifier…** change le profil ou la taille : voir
   ci-dessous.

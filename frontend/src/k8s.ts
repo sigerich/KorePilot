@@ -152,3 +152,19 @@ export function wsUrl(ctx: string, path: string) {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   return `${proto}://${location.host}${base(ctx)}${path}`;
 }
+
+/** May the signed-in user do this? undefined while asking, or when the cluster won't say. */
+export function useCan(ctx: string, ns: string, verb: string, res: Res, name: string, sub?: string, enabled = true) {
+  return useQuery({
+    queryKey: ['can', ctx, ns, verb, res.plural, name, sub ?? ''],
+    enabled,
+    retry: false,
+    queryFn: () => k8s<{ status?: { allowed?: boolean } }>(ctx, '/apis/authorization.k8s.io/v1/selfsubjectaccessreviews', {
+      method: 'POST',
+      body: JSON.stringify({
+        apiVersion: 'authorization.k8s.io/v1', kind: 'SelfSubjectAccessReview',
+        spec: { resourceAttributes: { namespace: ns, verb, group: res.group, resource: res.plural, name, subresource: sub } },
+      }),
+    }).then((r) => r.status?.allowed ?? false),
+  }).data;
+}

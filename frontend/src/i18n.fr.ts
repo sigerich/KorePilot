@@ -44,6 +44,9 @@ export const fr: Record<string, string> = {
   'No VirtualMachines tagged “{tag}”{q}.': 'Aucune VirtualMachine avec le tag « {tag} »{q}.',
   'Show every VM': 'Afficher toutes les VM',
   'Show only VMs tagged {tag}': 'N’afficher que les VM avec le tag {tag}',
+  Edit: 'Modifier',
+  'Edit tags': 'Modifier les tags',
+  'Saving…': 'Enregistrement…',
   'Comma-separated, e.g. web, env=prod. Filter the VM list by them; stored as labels tags.korepilot.io/…':
     'Séparés par des virgules, par ex. web, env=prod. Ils filtrent la liste des VM ; stockés en labels tags.korepilot.io/…',
   'Not a valid tag: {tag} (letters, digits, - _ . ; key=value or a single word)':

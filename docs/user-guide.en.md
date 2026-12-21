@@ -47,7 +47,7 @@ The VM list shows each VM's name, status, vCPUs, memory, the node it runs on, it
 strategy. A chip next to the name shows GPUs or other host devices (e.g. `GPU L40S`). Click a name to open the
 [VM page](#vm).
 
-**Tags** (e.g. `web`, `env=prod`), given when [creating the VM](#new-vm), show as chips next to its name. Pick one
+**Tags** (e.g. `web`, `env=prod`), given when [creating the VM](#new-vm) or on the [VM page](#vm), show as chips next to its name. Pick one
 in the tag list at the top right, or click a tag chip, to see only the VMs that carry it; click it again, or pick
 *All tags*, to see them all.
 
@@ -88,7 +88,8 @@ The run strategy says what Kubernetes does when the VM stops:
 Open a VM from the list to see everything about it, in cards:
 
 - **Overview**: status, node, uptime, run strategy, whether **live migration** is possible (and why not),
-  labels.
+  labels, and its **tags**: **Edit** changes them (same form as in the wizard; **Esc** cancels). It is there only
+  if your account may change the VM.
 - **Compute**: vCPUs and their layout, CPU model, memory, GPUs and host devices, the size (instancetype) and OS
   profile (preference). **Change…** changes the profile or size: see below.
 - **Guest OS**: OS, kernel, hostname, time zone, logged-in users and filesystems with their usage. Needs the
