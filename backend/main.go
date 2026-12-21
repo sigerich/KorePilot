@@ -9,12 +9,14 @@
 //	  - one API server (in-cluster, or -api-server), the user pastes a Kubernetes bearer token in the UI
 //	  - POST /api/login checks it with a SelfSubjectReview and keeps it in an HttpOnly cookie;
 //	    every proxied request uses that token, so each user gets exactly their own RBAC
-//	  - the pod itself needs no service-account token or permissions
+//	  - the pod itself needs no service-account token or permissions, unless password sign-in is on:
+//	    then it reads password hashes from a Secret and asks for tokens of tenant accounts (accounts.go)
+//	  - a tenant user (a ServiceAccount annotated korepilot.io/vm-namespace) sees that namespace
 //
 // Routes (both modes):
 //
 //	GET  /api/contexts               -> contexts + current one, the VM namespace (+ auth state in token mode)
-//	POST /api/login, /api/logout     -> token mode only
+//	POST /api/login, /api/logout     -> token mode only: {token} or {username, password}
 //	ANY  /k8s/{context}/<k8s path>   -> reverse proxy to that context's API server
 //	                                    (WebSocket upgrades for VNC/serial and streaming watches pass through)
 //	/api/images[/{name}]             -> image store (list / upload / delete, see images.go)
@@ -27,6 +29,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"embed"
 	"encoding/base64"
@@ -57,10 +60,11 @@ import (
 var webFS embed.FS
 
 const (
-	tokenCookie   = "korepilot_token"
-	bearer        = "Bearer "
-	inClusterCA   = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
-	maxTokenBytes = 16 << 10
+	tokenCookie    = "korepilot_token"
+	bearer         = "Bearer "
+	inClusterCA    = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+	inClusterToken = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+	maxTokenBytes  = 16 << 10
 )
 
 type server struct {
@@ -79,6 +83,8 @@ type server struct {
 	tokenTTL  time.Duration
 	secureCk  bool // always mark the cookie Secure (TLS terminated by a proxy in front)
 	tokenProx *httputil.ReverseProxy
+	tls       rest.TLSClientConfig // how to trust the API server
+	pw        *passwords           // nil: no password sign-in
 
 	images *imageStore // nil: no image store
 }
@@ -117,6 +123,15 @@ func main() {
 	imagesURL := flag.String("images-url", env("KOREPILOT_IMAGES_URL", ""), "how importer pods reach /images/, e.g. http://korepilot.korepilot.svc:8081/images/")
 	vmNS := flag.String("vm-namespace", env("KOREPILOT_VM_NAMESPACE", "korepilot-vms"), "namespace holding the VMs (the UI manages VMs, disks and snapshots there)")
 	imagesMax := flag.String("images-max-size", env("KOREPILOT_IMAGES_MAX_SIZE", ""), "largest upload accepted, e.g. 50Gi (empty: no limit)")
+	acctNS := flag.String("accounts-namespace", env("KOREPILOT_ACCOUNTS_NAMESPACE", ""), "token mode: namespace of the accounts users sign in to with a password")
+	pwSecret := flag.String("password-secret", env("KOREPILOT_PASSWORD_SECRET", ""),
+		"token mode: Secret in -accounts-namespace holding <account>: <bcrypt hash> (empty: no password sign-in)")
+	svcToken := flag.String("service-token-file", env("KOREPILOT_SERVICE_TOKEN_FILE", inClusterToken),
+		"token mode, password sign-in: KorePilot's own token, to read -password-secret and issue tokens")
+	if len(os.Args) > 1 && os.Args[1] == "hash-password" {
+		hashPassword() // korepilot hash-password: bcrypt hash for -password-secret
+		return
+	}
 	flag.Parse()
 
 	s := &server{mode: *mode, vmNS: *vmNS}
@@ -135,6 +150,11 @@ func main() {
 		s.cluster, s.tokenTTL, s.secureCk = *cluster, *ttl, *secureCookie
 		if err := s.initToken(*apiServer, *caFile, *insecure, inCluster); err != nil {
 			log.Fatalf("token mode: %v", err)
+		}
+		if *pwSecret != "" {
+			if err := s.initPasswords(*acctNS, *pwSecret, *svcToken); err != nil {
+				log.Fatalf("password sign-in: %v", err)
+			}
 		}
 	default:
 		log.Fatalf("unknown -mode %q (kubeconfig | token)", *mode)
@@ -206,7 +226,8 @@ func (s *server) initToken(apiServer, caFile string, insecure, inCluster bool) e
 		return fmt.Errorf("bad -api-server %q", apiServer)
 	}
 	// TLS only: no BearerToken / BearerTokenFile, so the pod's own identity (if any) is never used.
-	cfg := &rest.Config{Host: apiServer, TLSClientConfig: rest.TLSClientConfig{CAFile: caFile, Insecure: insecure}}
+	s.tls = rest.TLSClientConfig{CAFile: caFile, Insecure: insecure}
+	cfg := &rest.Config{Host: apiServer, TLSClientConfig: s.tls}
 	tr, err := rest.TransportFor(cfg)
 	if err != nil {
 		return err
@@ -233,15 +254,31 @@ type identity struct {
 
 // apiPost sends a JSON object to the API server as the token's owner and decodes the answer into out.
 func (s *server) apiPost(r *http.Request, token, apiPath string, in, out any) (int, error) {
-	body, err := json.Marshal(in)
+	return s.call(r.Context(), s.transport, http.MethodPost, token, apiPath, in, out)
+}
+
+// call sends one request to the API server over rt, as token's owner (token "": rt's own credentials),
+// with in as the JSON body when not nil, and decodes the answer into out.
+func (s *server) call(ctx context.Context, rt http.RoundTripper, method, token, apiPath string, in, out any) (int, error) {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return http.StatusInternalServerError, err
+		}
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(s.apiServer.String(), "/")+apiPath, body)
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}
-	req, _ := http.NewRequestWithContext(r.Context(), http.MethodPost,
-		strings.TrimRight(s.apiServer.String(), "/")+apiPath, bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", bearer+token)
-	resp, err := s.transport.RoundTrip(req)
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set("Authorization", bearer+token)
+	}
+	resp, err := rt.RoundTrip(req)
 	if err != nil {
 		return http.StatusBadGateway, err
 	}
@@ -295,9 +332,13 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
-	var in struct{ Token string }
+	var in struct{ Token, Username, Password string }
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxTokenBytes)).Decode(&in); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if in.Username != "" || in.Password != "" {
+		s.passwordLogin(w, r, strings.TrimSpace(in.Username), in.Password)
 		return
 	}
 	token := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(in.Token), bearer))
@@ -339,7 +380,10 @@ type authInfo struct {
 	Mode          string    `json:"mode"`
 	Authenticated bool      `json:"authenticated"`
 	User          *identity `json:"user,omitempty"`
-	Hint          string    `json:"hint,omitempty"` // how to get a token, shown on the login screen (KOREPILOT_LOGIN_HINT)
+	Hint          string    `json:"hint,omitempty"`          // how to get a token, shown on the login screen (KOREPILOT_LOGIN_HINT)
+	Password      bool      `json:"passwordLogin,omitempty"` // the login screen offers username + password
+	// The VM namespace comes from the signed-in account (a tenant user): the UI hides what is cluster-wide.
+	Scoped bool `json:"scoped,omitempty"`
 }
 
 func (s *server) contexts(w http.ResponseWriter, r *http.Request) {
@@ -354,9 +398,13 @@ func (s *server) contexts(w http.ResponseWriter, r *http.Request) {
 		out.Contexts = []ctxInfo{{s.cluster, s.cluster, ""}}
 		out.Auth.Mode = "token"
 		out.Auth.Hint = os.Getenv("KOREPILOT_LOGIN_HINT")
+		out.Auth.Password = s.pw != nil
 		if c, err := r.Cookie(tokenCookie); err == nil && c.Value != "" {
 			if id, code, err := s.whoami(r, c.Value); err == nil {
 				out.Auth.Authenticated, out.Auth.User = true, id
+				if ns := s.accountNamespace(r, c.Value, id); ns != "" {
+					out.VMNamespace, out.Auth.Scoped = ns, true
+				}
 			} else if code == http.StatusUnauthorized {
 				s.setToken(w, r, "", -1) // expired / revoked: forget it
 			}

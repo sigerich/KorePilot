@@ -583,6 +583,7 @@ td.col-actions { white-space: nowrap; }
 .login-go { align-self: flex-start; }
 .login-help { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); padding-top: 14px; }
 .login-help .code.inline { margin: 0; white-space: pre-wrap; word-break: break-all; }
+.login-help .linkish { align-self: flex-start; }
 .lang-switch.light { border-color: var(--border); }
 .side-switches { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
 .lang-switch.theme button { display: inline-flex; align-items: center; padding: 3px 6px; }

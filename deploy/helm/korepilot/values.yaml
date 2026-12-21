@@ -46,6 +46,47 @@ loginAccount:
     # StatefulSet or DaemonSet anywhere (its image, its service account…). Give it to administrators only.
     operate: false
 
+# Tenants (IaaS): each gets its own namespace for its VMs, disks and snapshots, a quota, and users who sign in
+# with a token of their own ServiceAccount: `kubectl create token <tenant>-<user> -n <accounts namespace>`.
+# Users see nothing of other tenants: no nodes, no other namespace, no Prometheus. loginAccount above is the
+# administrators' account.
+tenants: []
+#  - name: acme                  # namespace: tenantDefaults.namespacePrefix + name, unless set below
+#    namespace: ""
+#    createNamespace: true       # false: the namespace exists already
+#    quota:                      # ResourceQuota spec.hard, merged over tenantDefaults.quota
+#      requests.cpu: "16"
+#      requests.memory: 64Gi
+#      requests.storage: 1Ti
+#      count/virtualmachines.kubevirt.io: "10"
+#    limitRange: []              # LimitRange spec.limits; replaces tenantDefaults.limitRange
+#    users:
+#      - name: alice             # ServiceAccount acme-alice
+#        role: operator          # operator: create, run, delete VMs, consoles, disks, snapshots (default)
+#      - name: bob               # viewer: read only, no consoles
+#        role: viewer
+
+tenantDefaults:
+  namespacePrefix: tenant-
+  createNamespace: true          # created namespaces are kept on uninstall (helm.sh/resource-policy: keep)
+  # Where users' ServiceAccounts live; empty = the release namespace. Never a tenant's namespace: whoever can
+  # create VMs or pods there could mount those accounts' tokens.
+  accountsNamespace: ""
+  # Quota every tenant gets (a tenant's own keys override these). Count VM pods by requests.cpu / requests.memory:
+  # limits.* quotas need every pod to set limits, which KubeVirt only does with its AutoResourceLimits feature.
+  quota: {}
+  limitRange: []
+
+# Sign in with a username and password, for the tenant users above. Set a password with
+# `make password ACCOUNT=<tenant>-<user>` (scripts/set-password.sh): bcrypt hashes go to the Secret
+# <release>-passwords in the accounts namespace. KorePilot then gets a token of its own, allowed only to read that
+# Secret and to issue tokens of the listed accounts; the session itself still runs with the user's token.
+passwordLogin:
+  enabled: false
+  # Also let loginAccount sign in with a password. KorePilot could then issue administrator tokens: whoever takes
+  # over its pod gets the administrators' rights. Needs the default accounts namespace.
+  admin: false
+
 # Disk images uploaded through the UI (Images page), kept on a PVC and served to CDI's http importer
 # on an internal port (the Service exposes it in the cluster; don't route Envoy / an ingress to it).
 # For clusters without S3: DataVolumes then import from http://<release>.<namespace>.svc:<port>/images/<name>.

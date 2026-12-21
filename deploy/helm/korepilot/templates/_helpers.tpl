@@ -16,6 +16,18 @@ app.kubernetes.io/name: {{ .Chart.Name }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
+{{- define "korepilot.accountsNamespace" -}}
+{{ .Values.tenantDefaults.accountsNamespace | default .Release.Namespace }}
+{{- end -}}
+
+{{- /* Accounts that may sign in with a password: every tenant user, and the administrators' account if asked. JSON list. */ -}}
+{{- define "korepilot.passwordAccounts" -}}
+{{- $out := list }}
+{{- range $t := .Values.tenants }}{{- range $u := $t.users | default list }}{{- $out = append $out (printf "%s-%s" $t.name $u.name) }}{{- end }}{{- end }}
+{{- if and .Values.passwordLogin.admin .Values.loginAccount.create }}{{- $out = append $out .Values.loginAccount.name }}{{- end }}
+{{- toJson $out }}
+{{- end -}}
+
 {{- define "korepilot.loginHint" -}}
 kubectl create token {{ .Values.loginAccount.name }} -n {{ .Release.Namespace }} --duration={{ .Values.sessionTTL }}
 {{- end -}}

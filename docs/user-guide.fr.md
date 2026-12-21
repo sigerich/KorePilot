@@ -9,13 +9,18 @@ latérale, ou le **?** à côté du titre d'une page.
 
 ### Connexion
 
-Quand KorePilot tourne dans le cluster, il demande d'abord un **jeton Kubernetes**. Collez le jeton fourni par
-votre administrateur (la page de connexion affiche la commande qui en crée un) et choisissez **Se connecter**.
+Quand KorePilot tourne dans le cluster, il demande d'abord de vous connecter :
+
+- avec l'**identifiant et le mot de passe** fournis par votre administrateur, si la page les demande ;
+- ou avec un **jeton Kubernetes** : collez le jeton fourni par votre administrateur (la page de connexion
+  affiche la commande qui en crée un). Sur la page identifiant, *Se connecter plutôt avec un jeton* y passe.
 
 - Vous voyez et faites exactement ce que ce jeton autorise : KorePilot n'a aucun droit propre. Si un bouton
   échoue avec `403 Forbidden`, votre jeton n'autorise pas cette action.
 - Le navigateur garde la session jusqu'à l'expiration du jeton ou jusqu'à **Se déconnecter**, en bas de la
-  barre latérale.
+  barre latérale. Après cinq mots de passe erronés, votre compte est bloqué 15 minutes.
+- Si votre compte appartient à un locataire (tenant), vous ne voyez que votre namespace : ni page *Nœuds*, ni
+  côté Kubernetes.
 
 Quand KorePilot tourne sur votre propre ordinateur, il n'y a pas de connexion : il utilise votre kubeconfig.
 Choisissez le cluster dans la liste en haut de la barre latérale.

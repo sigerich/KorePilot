@@ -40,7 +40,7 @@ export function App() {
   const auth = ctxs.data?.auth;
   if (auth?.mode === 'token' && !auth.authenticated) {
     // drop everything cached under the previous identity, then load the console
-    return <Login hint={auth.hint} onDone={() => (qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'contexts' }), qc.invalidateQueries({ queryKey: ['contexts'] }))} />;
+    return <Login hint={auth.hint} passwordLogin={auth.passwordLogin} onDone={() => (qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'contexts' }), qc.invalidateQueries({ queryKey: ['contexts'] }))} />;
   }
   return <Console />;
 }
@@ -74,10 +74,14 @@ function Console() {
   const qc = useQueryClient();
   const ctxs = useQuery(contextsQuery);
   const [ctx, setCtx] = useState<string>();
-  // Every VM lives in one namespace, set on the backend (-vm-namespace, Helm loginAccount.vmNamespace): no picker.
+  // Every VM lives in one namespace, set on the backend (-vm-namespace, Helm loginAccount.vmNamespace), or the
+  // signed-in tenant account's own (scoped): no picker. Tenant users don't see nodes or the Kubernetes side.
   const ns = ctxs.data?.vmNamespace || 'korepilot-vms';
+  const scoped = !!ctxs.data?.auth?.scoped;
   const [term, setTerm] = useState<{ ns: string; name: string; kind: TermKind }>();
-  const route = useRoute();
+  const asked = useRoute();
+  // a tenant user following an old link to the nodes or the Kubernetes side lands on the VM list
+  const route: Route = scoped && (asked.view === 'nodes' || asked.view === 'node' || asked.view === 'k8s') ? { view: 'vms' } : asked;
   const selected = route.view === 'vm' ? route.name : undefined;
   const [yamlOf, setYamlOf] = useState<VM>();
   const [err, setErr] = useState<string>();
@@ -102,7 +106,7 @@ function Console() {
   const virtCtx = side === 'virt' ? ctx : undefined;
   const vms = useWatchList<VM>(virtCtx, R.vms, ns);
   const vmis = useWatchList<VMI>(virtCtx, R.vmis, ns);
-  const nodes = useWatchList<Node>(virtCtx, R.nodes);
+  const nodes = useWatchList<Node>(scoped ? undefined : virtCtx, R.nodes);
   // Network objects are only watched while the Network page is open.
   const netCtx = route.view === 'network' ? ctx : undefined;
   const nads = useWatchList<NAD>(netCtx, R.nads, ns);
@@ -158,10 +162,12 @@ function Console() {
           ))}
         </select>
 
-        <nav className="side-seg" aria-label={t('View')}>
-          <a className={side === 'virt' ? 'active' : ''} aria-current={side === 'virt'} href="#/">{t('Virtualization')}</a>
-          <a className={side === 'k8s' ? 'active' : ''} aria-current={side === 'k8s'} href="#/k8s/deployments">Kubernetes</a>
-        </nav>
+        {!scoped && (
+          <nav className="side-seg" aria-label={t('View')}>
+            <a className={side === 'virt' ? 'active' : ''} aria-current={side === 'virt'} href="#/">{t('Virtualization')}</a>
+            <a className={side === 'k8s' ? 'active' : ''} aria-current={side === 'k8s'} href="#/k8s/deployments">Kubernetes</a>
+          </nav>
+        )}
 
         {side === 'k8s' ? (
         <>
@@ -191,11 +197,13 @@ function Console() {
         </div>
         <div className="side-head">{t('Infrastructure')}</div>
         <div className="onto-list grow">
-          <a className={`onto-item ${route.view.startsWith('node') ? 'active' : ''}`} href="#/nodes" onClick={() => setNavOpen(false)}>
-            <IconCpu />
-            <span className="truncate">{t('Nodes')}</span>
-            {nodes.data ? <span className="tag">{nodes.data.items.length}</span> : null}
-          </a>
+          {!scoped && (
+            <a className={`onto-item ${route.view.startsWith('node') ? 'active' : ''}`} href="#/nodes" onClick={() => setNavOpen(false)}>
+              <IconCpu />
+              <span className="truncate">{t('Nodes')}</span>
+              {nodes.data ? <span className="tag">{nodes.data.items.length}</span> : null}
+            </a>
+          )}
           <a className={`onto-item ${route.view === 'network' ? 'active' : ''}`} href="#/network" onClick={() => setNavOpen(false)}>
             <IconNetwork />
             <span className="truncate">{t('Network')}</span>

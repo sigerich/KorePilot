@@ -74,68 +74,15 @@ metadata:
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $name }}-viewer }
 subjects: [{ kind: ServiceAccount, name: {{ $sa }}, namespace: {{ .Release.Namespace }} }]
 ---
-# In the VM namespace: run VMs (lifecycle, consoles, snapshots, disks).
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: {{ $name }}-operator
-  namespace: {{ .Values.loginAccount.vmNamespace }}
-  labels: {{- include "korepilot.labels" . | nindent 4 }}
-rules:
-  - apiGroups: [kubevirt.io]
-    resources: [virtualmachines, virtualmachineinstances]
-    verbs: [get, list, watch, create, update, patch, delete]
-  - apiGroups: [subresources.kubevirt.io]
-    resources:
-      - virtualmachines/start
-      - virtualmachines/stop
-      - virtualmachines/restart
-      - virtualmachines/migrate
-      - virtualmachineinstances/pause
-      - virtualmachineinstances/unpause
-      - virtualmachineinstances/softreboot
-      - virtualmachineinstances/freeze
-      - virtualmachineinstances/unfreeze
-      - virtualmachineinstances/vnc
-      - virtualmachineinstances/console
-      - virtualmachineinstances/guestosinfo
-      - virtualmachineinstances/userlist
-    verbs: [get, update]
-  - apiGroups: [snapshot.kubevirt.io]
-    resources: [virtualmachinesnapshots, virtualmachinerestores]
-    verbs: [get, list, watch, create, delete]
-  - apiGroups: [cdi.kubevirt.io]
-    resources: [datavolumes]
-    verbs: [get, list, watch, create, delete]
-  # clone source of a DataVolume / VM root disk
-  - apiGroups: [cdi.kubevirt.io]
-    resources: [datavolumes/source]
-    verbs: [create]
-  # Storage page: lists every PVC, deletes the ones no VM or pod uses
-  - apiGroups: [""]
-    resources: [persistentvolumeclaims]
-    verbs: [get, list, watch, create, delete]
-  # the wizard suggests secret names for S3 credentials
-  - apiGroups: [""]
-    resources: [secrets]
-    verbs: [list]
-  - apiGroups: [k8s.cni.cncf.io]
-    resources: [network-attachment-definitions]
-    verbs: [get, list, watch]
-  - apiGroups: [networking.k8s.io]
-    resources: [networkpolicies]
-    verbs: [get, list, watch]
-  - apiGroups: [instancetype.kubevirt.io]
-    resources: [virtualmachineinstancetypes, virtualmachinepreferences]
-    verbs: [get, list, watch]
----
+# In the VM namespace: run VMs (lifecycle, consoles, snapshots, disks), see roles.yaml.
+# Not named "-operator": that older binding pointed at a Role, and a binding's roleRef can't change.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ $name }}-operator
+  name: {{ $name }}-vm-operator
   namespace: {{ .Values.loginAccount.vmNamespace }}
   labels: {{- include "korepilot.labels" . | nindent 4 }}
-roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}-operator }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $name }}-vm-operator }
 subjects: [{ kind: ServiceAccount, name: {{ $sa }}, namespace: {{ .Release.Namespace }} }]
 {{- if .Values.prometheus.namespace }}
 ---

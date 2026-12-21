@@ -1,0 +1,115 @@
+{{- /*
+VM roles, defined once and bound per namespace with RoleBindings: in loginAccount.vmNamespace for the
+chart's own account, in each tenant's namespace for its users. A RoleBinding to a ClusterRole only grants
+the rules inside the RoleBinding's namespace.
+*/ -}}
+{{- $name := include "korepilot.fullname" . }}
+{{- $scoped := and .Values.loginAccount.create (not .Values.loginAccount.clusterRole) }}
+{{- if or $scoped .Values.tenants }}
+# Run VMs in one namespace: lifecycle, consoles, snapshots, disks.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-vm-operator
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [kubevirt.io]
+    resources: [virtualmachines, virtualmachineinstances]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [subresources.kubevirt.io]
+    resources:
+      - virtualmachines/start
+      - virtualmachines/stop
+      - virtualmachines/restart
+      - virtualmachines/migrate
+      - virtualmachineinstances/pause
+      - virtualmachineinstances/unpause
+      - virtualmachineinstances/softreboot
+      - virtualmachineinstances/freeze
+      - virtualmachineinstances/unfreeze
+      - virtualmachineinstances/vnc
+      - virtualmachineinstances/console
+      - virtualmachineinstances/guestosinfo
+      - virtualmachineinstances/userlist
+    verbs: [get, update]
+  - apiGroups: [snapshot.kubevirt.io]
+    resources: [virtualmachinesnapshots, virtualmachinerestores]
+    verbs: [get, list, watch, create, delete]
+  - apiGroups: [cdi.kubevirt.io]
+    resources: [datavolumes]
+    verbs: [get, list, watch, create, delete]
+  # clone source of a DataVolume / VM root disk
+  - apiGroups: [cdi.kubevirt.io]
+    resources: [datavolumes/source]
+    verbs: [create]
+  # Storage page: lists every PVC, deletes the ones no VM or pod uses
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, list, watch, create, delete]
+  # Storage page (which pod uses a PVC), VM and disk events
+  - apiGroups: [""]
+    resources: [pods, events]
+    verbs: [get, list, watch]
+  # the wizard suggests secret names for S3 credentials (list returns their content too)
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [list]
+  - apiGroups: [k8s.cni.cncf.io]
+    resources: [network-attachment-definitions]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch]
+  - apiGroups: [instancetype.kubevirt.io]
+    resources: [virtualmachineinstancetypes, virtualmachinepreferences]
+    verbs: [get, list, watch]
+---
+# See the VMs of one namespace without changing anything: no consoles, no secrets.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-vm-viewer
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [kubevirt.io]
+    resources: [virtualmachines, virtualmachineinstances]
+    verbs: [get, list, watch]
+  - apiGroups: [subresources.kubevirt.io]
+    resources: [virtualmachineinstances/guestosinfo, virtualmachineinstances/userlist]
+    verbs: [get]
+  - apiGroups: [snapshot.kubevirt.io]
+    resources: [virtualmachinesnapshots, virtualmachinerestores]
+    verbs: [get, list, watch]
+  - apiGroups: [cdi.kubevirt.io]
+    resources: [datavolumes]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims, pods, events]
+    verbs: [get, list, watch]
+  - apiGroups: [k8s.cni.cncf.io]
+    resources: [network-attachment-definitions]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch]
+  - apiGroups: [instancetype.kubevirt.io]
+    resources: [virtualmachineinstancetypes, virtualmachinepreferences]
+    verbs: [get, list, watch]
+{{- end }}
+{{- if .Values.tenants }}
+---
+# What tenant users read outside their namespace: only what the VM wizard offers. No nodes, no other
+# namespace's pods, events or services.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-tenant
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get, list]
+  - apiGroups: [instancetype.kubevirt.io]
+    resources: [virtualmachineclusterinstancetypes, virtualmachineclusterpreferences]
+    verbs: [get, list, watch]
+{{- end }}

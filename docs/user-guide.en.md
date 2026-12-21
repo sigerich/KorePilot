@@ -9,13 +9,17 @@ to a page's title.
 
 ### Signing in
 
-When KorePilot runs in the cluster, it first asks for a **Kubernetes token**. Paste the token your administrator
-gave you (the sign-in page shows the command that makes one) and choose **Sign in**.
+When KorePilot runs in the cluster, it first asks you to sign in:
+
+- with the **username and password** your administrator gave you, if the page asks for them;
+- or with a **Kubernetes token**: paste the token your administrator gave you (the sign-in page shows the
+  command that makes one). On the username page, *Sign in with a token instead* switches to it.
 
 - You see and do exactly what that token allows: KorePilot has no permissions of its own. If a button fails
   with `403 Forbidden`, your token is not allowed to do that.
 - The browser keeps you signed in until the token expires or you choose **Sign out** at the bottom of the
-  sidebar.
+  sidebar. After five wrong passwords, your account is locked for 15 minutes.
+- If your account belongs to a tenant, you see your own namespace only: no *Nodes* page and no Kubernetes side.
 
 When KorePilot runs on your own computer, there is no sign-in: it uses your kubeconfig. Pick the cluster in the
 list at the top of the sidebar.

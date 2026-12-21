@@ -5,5 +5,6 @@ backend/web/dist/THIRD_PARTY_NOTICES.txt
 kubeconfig.yaml
 /korepilot
 /local.mk
+/local.values.yaml
 /dist/
 token

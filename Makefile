@@ -1,5 +1,5 @@
 # korepilot — React-first KubeVirt UI + minimal Go proxy using your local kubeconfig
-.PHONY: deps dev-backend dev-frontend build run clean image push push-chart deploy
+.PHONY: deps dev-backend dev-frontend build run clean image push push-chart deploy password test
 
 # Your own settings (ARGS, HELM_ARGS, e.g. the VM namespace), kept out of git.
 -include local.mk
@@ -27,7 +27,7 @@ run: build
 	./korepilot $(ARGS)
 
 IMAGE ?= ghcr.io/sigerich/korepilot
-TAG   ?= 0.2.16
+TAG   ?= 0.2.17
 NS    ?= korepilot
 ENGINE ?= $(shell command -v podman || command -v docker)
 
@@ -49,6 +49,13 @@ push-chart:      ## package the Helm chart and push it (helm registry login ghcr
 deploy:          ## helm install/upgrade into $(NS)
 	helm upgrade --install korepilot deploy/helm/korepilot -n $(NS) --create-namespace \
 	  --set image.repository=$(IMAGE) --set image.tag=$(TAG) $(HELM_ARGS)
+
+password:        ## set a password for password sign-in: make password ACCOUNT=kosmos-alice (DELETE=1 removes it)
+	NS=$(NS) scripts/set-password.sh $(ACCOUNT) $(if $(DELETE),--delete)
+
+test:            ## backend tests and frontend type check
+	cd backend && go test ./...
+	cd frontend && npx tsc
 
 notices:         ## regenerate THIRD_PARTY_NOTICES.txt after changing Go or npm dependencies
 	node scripts/third-party-notices.mjs

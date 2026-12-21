@@ -14,8 +14,38 @@ KorePilot is deployed in {{ .Release.Namespace }} (token mode: users sign in wit
 {{- else }}
    any token your cluster accepts (kubectl create token <service-account> -n <namespace>, an OIDC id_token…)
 {{- end }}
+{{- if .Values.tenants }}
+{{- $acctNs := include "korepilot.accountsNamespace" . }}
+
+{{- if .Values.passwordLogin.enabled }}
+
+   Tenant users sign in with their account name and a password you set (make password ACCOUNT=<account>,
+   or scripts/set-password.sh <account>):
+{{- range $t := .Values.tenants }}
+{{- range $u := $t.users }}
+     {{ $t.name }}-{{ $u.name }}
+{{- end }}
+{{- end }}
+{{- else }}
+
+   Tenant users, each with a token of their own account:
+{{- range $t := .Values.tenants }}
+{{- range $u := $t.users }}
+     kubectl create token {{ $t.name }}-{{ $u.name }} -n {{ $acctNs }} --duration={{ $.Values.sessionTTL }}
+{{- end }}
+{{- end }}
+{{- end }}
+   Each sees only their tenant's namespace.
+{{- end }}
+
+{{- if .Values.passwordLogin.enabled }}
+
+Every action uses the signed-in user's token and RBAC. The pod's own permissions serve password sign-in only:
+read the Secret {{ include "korepilot.fullname" . }}-passwords and issue tokens of the accounts above.
+{{- else }}
 
 The pod itself has no Kubernetes permissions: every action uses the signed-in token's RBAC.
+{{- end }}
 {{- if .Values.imageStore.enabled }}
 
 Image store: upload disk images on the Images page; CDI imports them from

@@ -102,22 +102,24 @@ can reach: `-images-listen 0.0.0.0:8081 -images-url http://<this machine>:8081/i
 Inside a cluster KorePilot runs in **token mode**. The sign-in page asks for a Kubernetes bearer token; the
 backend checks it (`SelfSubjectReview`) and keeps it in an HttpOnly, SameSite=Strict cookie. Every API call uses
 that token, so each user gets exactly their own RBAC. The pod mounts no service-account token and has no
-permissions of its own; it only reads the API server CA from the `kube-root-ca.crt` ConfigMap.
+permissions of its own (unless [password sign-in](#password-sign-in) is on); it only reads the API server CA from
+the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.16      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.17      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
 ```
 
-Any token the API server accepts works, not only the chart's account (another ServiceAccount, an OIDC `id_token`).
+Any token the API server accepts works, not only the chart's account (another ServiceAccount, or an OIDC `id_token`
+when the API server is configured for OIDC). Without an identity provider, see [Tenants](#tenants).
 Outside a cluster the same mode runs with `./korepilot -mode token -api-server https://… -ca-file ca.crt`.
 
 The chart is also published as an OCI artifact, so a cluster can be installed without this repository:
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.16 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.17 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -134,6 +136,13 @@ Chart values (`deploy/helm/korepilot/values.yaml`):
 | `loginAccount.workloads.view` | `true` | scoped roles: read Deployments, StatefulSets, DaemonSets, Jobs, CronJobs in every namespace |
 | `loginAccount.workloads.logs` | `false` | also read every pod's logs (may hold sensitive data) |
 | `loginAccount.workloads.operate` | `false` | also restart and scale; this is `patch` on these workloads cluster-wide, so for administrators only |
+| `tenants` | `[]` | one namespace per tenant, with its quota and users (see [Tenants](#tenants)) |
+| `tenantDefaults.namespacePrefix` | `tenant-` | a tenant's namespace is this + its name, unless it sets `namespace` |
+| `tenantDefaults.createNamespace` | `true` | create tenant namespaces (kept on uninstall); `false` when they exist |
+| `tenantDefaults.accountsNamespace` | `""` | where users' ServiceAccounts live; empty = the release namespace. Never a tenant's |
+| `tenantDefaults.quota` / `limitRange` | empty | ResourceQuota `spec.hard` / LimitRange `spec.limits` every tenant gets |
+| `passwordLogin.enabled` | `false` | tenant users sign in with a username and password (see [Password sign-in](#password-sign-in)) |
+| `passwordLogin.admin` | `false` | `loginAccount` too; KorePilot's pod can then issue administrator tokens |
 | `prometheus.namespace` | `monitoring` | grants `services/proxy` there for the metrics charts |
 | `imageStore.enabled` | `true` | the Images page, its PVC and internal port |
 | `imageStore.persistence.size` | `100Gi` | PVC for uploaded images (kept on `helm uninstall`); `existingClaim` to reuse one |
@@ -142,6 +151,64 @@ Chart values (`deploy/helm/korepilot/values.yaml`):
 | `secureCookie` | `true` | always mark the session cookie `Secure` (TLS ends at a proxy in front) |
 | `sessionTTL` | `12h` | how long the browser keeps the token (the token's own expiry still applies) |
 | `ingress.enabled` / `ingress.tls` | off | alternative to Envoy; use TLS |
+
+### Tenants
+
+For an IaaS, each tenant gets a namespace for its VMs, disks and snapshots, a quota, and its own users. No
+identity provider is needed: each user is a ServiceAccount, and signs in with a token of it or, with
+[password sign-in](#password-sign-in), a username and password. KorePilot shows each user their tenant's namespace.
+
+```yaml
+tenantDefaults:
+  quota: { requests.cpu: "8", requests.memory: 32Gi, requests.storage: 500Gi, count/virtualmachines.kubevirt.io: "5" }
+tenants:
+  - name: acme                   # namespace tenant-acme
+    quota: { requests.cpu: "16" } # over the defaults
+    users:
+      - { name: alice, role: operator }   # create, run and delete VMs, consoles, disks, snapshots
+      - { name: bob, role: viewer }       # read only, no consoles
+```
+
+```bash
+kubectl create token acme-alice -n korepilot --duration=12h   # alice's sign-in token
+```
+
+- Roles: `korepilot-vm-operator` and `korepilot-vm-viewer` are ClusterRoles bound in the tenant's namespace only
+  (the chart's own `loginAccount` uses `vm-operator` in `vmNamespace` too). Outside it, tenant users read only
+  storage classes and cluster instance types (`korepilot-tenant`): no nodes, no other namespace, no Prometheus.
+- The ServiceAccounts live in the accounts namespace (the release namespace by default), not in the tenant's:
+  anyone who can create VMs or pods in a namespace can mount the tokens of its ServiceAccounts. They carry
+  `korepilot.io/vm-namespace`, and each user may `get` their tenant's accounts to read it.
+- Quotas: count VMs by `requests.cpu` / `requests.memory`. A `limits.*` quota makes every pod need limits, which
+  KubeVirt sets only with its AutoResourceLimits feature. `requests.storage` and `persistentvolumeclaims` cap disks.
+- Tenant namespaces carry `helm.sh/resource-policy: keep`: dropping a tenant from the values or uninstalling the
+  chart removes its accounts and bindings but never its VMs. Delete the namespace yourself when you mean it.
+- After sign-in, KorePilot reads the account's `korepilot.io/vm-namespace` with the user's own token and shows
+  that namespace; the Nodes page and the Kubernetes side are hidden. Other accounts (administrators, any other
+  token) see `loginAccount.vmNamespace`.
+- Revoke a user: remove them from the values (tokens of a deleted ServiceAccount stop working at once).
+- The image store is shared: every signed-in user sees all image names.
+
+### Password sign-in
+
+With `passwordLogin.enabled: true`, the sign-in page asks for a username (the account, e.g. `acme-alice`) and a
+password; administrators can still paste a token.
+
+```bash
+make password ACCOUNT=acme-alice            # asks for the password twice (8 to 72 characters)
+make password ACCOUNT=acme-alice DELETE=1   # removes it
+```
+
+- The script has KorePilot's pod hash the password (`korepilot hash-password`, bcrypt) and stores only the hash,
+  under the account's name, in the Secret `korepilot-passwords` of the accounts namespace. The chart never
+  creates or changes that Secret, so upgrades keep the passwords.
+- On sign-in, KorePilot checks the hash, then asks the API server for a token of that account (TokenRequest),
+  valid for `sessionTTL`. From there the session is the same as with a pasted token: the user's own RBAC.
+- For that, and only that, the pod gets its own ServiceAccount token: it may `get` that one Secret and `create`
+  `serviceaccounts/token` for the tenant accounts the chart lists (`resourceNames`). Whoever takes over the
+  pod can act as any tenant user, never as an administrator unless `passwordLogin.admin` is set.
+- Five wrong passwords lock the account for 15 minutes (per pod). Unknown usernames take as long to refuse as
+  known ones. Use TLS in front: the password crosses the network once per sign-in.
 
 ### Behind Envoy (TLS terminated there)
 
@@ -173,6 +240,7 @@ user's token).
 | Path | Role |
 |---|---|
 | `backend/main.go` | both modes, `/api/contexts`, `/api/login` / `logout`, reverse proxy over `rest.TransportFor`, SPA via `go:embed`, loopback guard (kubeconfig) / same-origin guard (token) |
+| `backend/accounts.go` | tenant accounts: the namespace a user sees, password sign-in (bcrypt, lockout, TokenRequest), `korepilot hash-password` |
 | `backend/images.go` | image store: list / upload / delete API and the importer file server |
 | `frontend/src/k8s.ts` | `k8s()` fetch, `useWatchList()` = LIST + streaming WATCH into the React Query cache (410 → relist), 401 → sign-in |
 | `frontend/src/App.tsx` | shell, hash routes, sidebar, context picker (one VM namespace for now), VM table, YAML drawer, auth wrapper |
@@ -185,7 +253,7 @@ user's token).
 | `frontend/src/Workloads.tsx` | the Kubernetes side: workload lists and pages, logs, restart, scale |
 | `frontend/src/Metrics.tsx`, `prom.ts` | charts, Prometheus discovery and queries |
 | `frontend/src/Vnc.tsx`, `Serial.tsx` | consoles |
-| `frontend/src/Login.tsx`, `About.tsx`, `theme.ts` | token sign-in page, About dialog, light / dark theme |
+| `frontend/src/Login.tsx`, `About.tsx`, `theme.ts` | sign-in page (token, or username and password), About dialog, light / dark theme |
 | `frontend/src/i18n.ts`, `i18n.fr.ts` | translation (English keys, French dictionary) |
 | `frontend/src/Help.tsx`, `docs/user-guide.{en,fr}.md` | in-app user guide (`#/help/<section>`): the Markdown files, bundled at build time |
 | `scripts/third-party-notices.mjs` | writes `THIRD_PARTY_NOTICES.txt` from the linked Go modules and bundled npm packages (`make notices`) |

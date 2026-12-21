@@ -1,0 +1,168 @@
+{{- /*
+Tenants: one namespace each (its VMs, disks, snapshots), a ResourceQuota and LimitRange, and one
+ServiceAccount per user. Users' ServiceAccounts live in tenantDefaults.accountsNamespace, never in the
+tenant's namespace: whoever can create VMs or pods in a namespace can mount any ServiceAccount token of it.
+*/ -}}
+{{- $name := include "korepilot.fullname" . }}
+{{- $d := .Values.tenantDefaults }}
+{{- $acctNs := include "korepilot.accountsNamespace" . }}
+{{- $dns := "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" }}
+{{- $seenNs := list }}
+{{- $seenSa := list }}
+{{- $allUsers := list }}
+{{- range $t := .Values.tenants }}
+{{- $tn := $t.name | default "" | toString }}
+{{- if not (regexMatch $dns $tn) }}
+{{- fail (printf "tenants: %q is not a valid tenant name (lower case letters, digits and '-')" $tn) }}
+{{- end }}
+{{- $ns := $t.namespace | default (printf "%s%s" $d.namespacePrefix $tn) }}
+{{- if or (eq $ns $acctNs) (eq $ns $.Release.Namespace) }}
+{{- fail (printf "tenants: %s can't use namespace %s, which holds KorePilot or the user accounts" $tn $ns) }}
+{{- end }}
+{{- if has $ns $seenNs }}
+{{- fail (printf "tenants: namespace %s is used by two tenants" $ns) }}
+{{- end }}
+{{- $seenNs = append $seenNs $ns }}
+{{- $labels := include "korepilot.labels" $ }}
+{{- $createNs := ternary $t.createNamespace $d.createNamespace (hasKey $t "createNamespace") }}
+{{- $quota := merge (deepCopy ($t.quota | default dict)) (deepCopy ($d.quota | default dict)) }}
+{{- $limits := ternary $t.limitRange $d.limitRange (hasKey $t "limitRange") }}
+{{- $operators := list }}
+{{- $viewers := list }}
+{{- range $u := $t.users | default list }}
+{{- $un := $u.name | default "" | toString }}
+{{- if not (regexMatch $dns $un) }}
+{{- fail (printf "tenants: user %q of %s is not a valid name (lower case letters, digits and '-')" $un $tn) }}
+{{- end }}
+{{- $sa := printf "%s-%s" $tn $un }}
+{{- if has $sa $seenSa }}
+{{- fail (printf "tenants: account %s is defined twice (tenant %s, user %s)" $sa $tn $un) }}
+{{- end }}
+{{- $seenSa = append $seenSa $sa }}
+{{- $role := $u.role | default "operator" }}
+{{- if eq $role "operator" }}{{ $operators = append $operators $sa }}
+{{- else if eq $role "viewer" }}{{ $viewers = append $viewers $sa }}
+{{- else }}{{ fail (printf "tenants: user %s of %s has role %q (operator | viewer)" $un $tn $role) }}
+{{- end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $sa }}
+  namespace: {{ $acctNs }}
+  labels:
+    {{- $labels | nindent 4 }}
+    korepilot.io/tenant: {{ $tn }}
+  annotations:
+    korepilot.io/vm-namespace: {{ $ns }}
+    korepilot.io/role: {{ $role }}
+    korepilot/usage: {{ printf "kubectl create token %s -n %s --duration=%s" $sa $acctNs $.Values.sessionTTL | quote }}
+# A sign-in identity only: nothing runs as it.
+automountServiceAccountToken: false
+{{- end }}
+{{- if $createNs }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  labels:
+    {{- $labels | nindent 4 }}
+    korepilot.io/tenant: {{ $tn }}
+  annotations:
+    # Removing the tenant from the values, or uninstalling the chart, must not delete its VMs and disks.
+    helm.sh/resource-policy: keep
+{{- end }}
+{{- if $quota }}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: {{ $name }}-tenant
+  namespace: {{ $ns }}
+  labels:
+    {{- $labels | nindent 4 }}
+    korepilot.io/tenant: {{ $tn }}
+spec:
+  hard: {{- toYaml $quota | nindent 4 }}
+{{- end }}
+{{- if $limits }}
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: {{ $name }}-tenant
+  namespace: {{ $ns }}
+  labels:
+    {{- $labels | nindent 4 }}
+    korepilot.io/tenant: {{ $tn }}
+spec:
+  limits: {{- toYaml $limits | nindent 4 }}
+{{- end }}
+{{- range $role, $members := dict "operator" $operators "viewer" $viewers }}
+{{- if $members }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-{{ $role }}s
+  namespace: {{ $ns }}
+  labels:
+    {{- $labels | nindent 4 }}
+    korepilot.io/tenant: {{ $tn }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $name }}-vm-{{ $role }} }
+subjects:
+  {{- range $members }}
+  - { kind: ServiceAccount, name: {{ . }}, namespace: {{ $acctNs }} }
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- $users := concat $operators $viewers }}
+{{- if $users }}
+{{- $allUsers = concat $allUsers $users }}
+---
+# Each user may read the tenant's accounts (its own included): KorePilot reads the
+# korepilot.io/vm-namespace annotation with the signed-in token to pick the namespace to show.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-tenant-{{ $tn }}
+  namespace: {{ $acctNs }}
+  labels:
+    {{- $labels | nindent 4 }}
+    korepilot.io/tenant: {{ $tn }}
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    resourceNames: {{- toYaml $users | nindent 6 }}
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-tenant-{{ $tn }}
+  namespace: {{ $acctNs }}
+  labels:
+    {{- $labels | nindent 4 }}
+    korepilot.io/tenant: {{ $tn }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}-tenant-{{ $tn }} }
+subjects:
+  {{- range $users }}
+  - { kind: ServiceAccount, name: {{ . }}, namespace: {{ $acctNs }} }
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- if $allUsers }}
+---
+# Every tenant user, cluster-wide: storage classes and cluster instance types for the VM wizard (roles.yaml).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}-tenant
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $name }}-tenant }
+subjects:
+  {{- range $allUsers }}
+  - { kind: ServiceAccount, name: {{ . }}, namespace: {{ $acctNs }} }
+  {{- end }}
+{{- end }}
