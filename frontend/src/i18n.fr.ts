@@ -581,10 +581,10 @@ export const fr: Record<string, string> = {
   'The token is kept in a secure cookie for this browser until it expires or you sign out.':
     'Le jeton est conservé dans un cookie sécurisé de ce navigateur jusqu’à son expiration ou votre déconnexion.',
   'Sign out': 'Se déconnecter',
-  'Sign in with a username and password': 'Se connecter avec un identifiant et un mot de passe',
+  'Sign in with an email and password': 'Se connecter avec un email et un mot de passe',
   'Sign in with a token instead': 'Se connecter plutôt avec un jeton',
-  Username: 'Identifiant',
-  'Your administrator gives you your username and password.': 'Votre administrateur vous donne votre identifiant et votre mot de passe.',
+  'Email or username': 'Email ou identifiant',
+  'Your administrator gives you your password.': 'Votre administrateur vous donne votre mot de passe.',
   // DataVolume dialog: clone an existing DataVolume
   'Size must be at least that of the DataVolume ({n} GiB)': 'La taille doit être au moins celle du DataVolume ({n} GiB)',
   'Not imported yet ({phase}): the clone waits for it': 'Pas encore importé ({phase}) : le clone attend la fin',

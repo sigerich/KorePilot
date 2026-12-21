@@ -9,6 +9,7 @@ tenant's namespace: whoever can create VMs or pods in a namespace can mount any 
 {{- $dns := "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" }}
 {{- $seenNs := list }}
 {{- $seenSa := list }}
+{{- $seenEmail := dict }}
 {{- $allUsers := list }}
 {{- range $t := .Values.tenants }}
 {{- $tn := $t.name | default "" | toString }}
@@ -30,13 +31,23 @@ tenant's namespace: whoever can create VMs or pods in a namespace can mount any 
 {{- $operators := list }}
 {{- $viewers := list }}
 {{- range $u := $t.users | default list }}
-{{- $un := $u.name | default "" | toString }}
+{{- $un := include "korepilot.userName" $u }}
+{{- $email := include "korepilot.userEmail" $u }}
 {{- if not (regexMatch $dns $un) }}
-{{- fail (printf "tenants: user %q of %s is not a valid name (lower case letters, digits and '-')" $un $tn) }}
+{{- fail (printf "tenants: user %q of %s is not a valid name (lower case letters, digits and '-', at most 63; set name when the email makes it too long)" $un $tn) }}
 {{- end }}
 {{- $sa := printf "%s-%s" $tn $un }}
 {{- if has $sa $seenSa }}
-{{- fail (printf "tenants: account %s is defined twice (tenant %s, user %s)" $sa $tn $un) }}
+{{- fail (printf "tenants: account %s is defined twice (tenant %s, user %s): give one of them its own name" $sa $tn $un) }}
+{{- end }}
+{{- if $email }}
+{{- if not (regexMatch "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$" $email) }}
+{{- fail (printf "tenants: %q (user %s of %s) is not an email address" $email $un $tn) }}
+{{- end }}
+{{- if hasKey $seenEmail $email }}
+{{- fail (printf "tenants: email %s is used by two users (%s and %s)" $email (get $seenEmail $email) $sa) }}
+{{- end }}
+{{- $_ := set $seenEmail $email $sa }}
 {{- end }}
 {{- $seenSa = append $seenSa $sa }}
 {{- $role := $u.role | default "operator" }}
@@ -56,6 +67,9 @@ metadata:
   annotations:
     korepilot.io/vm-namespace: {{ $ns }}
     korepilot.io/role: {{ $role }}
+    {{- with $email }}
+    korepilot.io/email: {{ . | quote }}
+    {{- end }}
     korepilot/usage: {{ printf "kubectl create token %s -n %s --duration=%s" $sa $acctNs $.Values.sessionTTL | quote }}
 # A sign-in identity only: nothing runs as it.
 automountServiceAccountToken: false

@@ -106,7 +106,7 @@ permissions of its own (unless [password sign-in](#password-sign-in) is on); it 
 the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.17      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.18      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -119,7 +119,7 @@ Outside a cluster the same mode runs with `./korepilot -mode token -api-server h
 The chart is also published as an OCI artifact, so a cluster can be installed without this repository:
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.17 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.18 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -167,6 +167,7 @@ tenants:
     users:
       - { name: alice, role: operator }   # create, run and delete VMs, consoles, disks, snapshots
       - { name: bob, role: viewer }       # read only, no consoles
+      - { email: carol@example.com }      # account acme-carol-example-com; signs in with the email
 ```
 
 ```bash
@@ -191,13 +192,20 @@ kubectl create token acme-alice -n korepilot --duration=12h   # alice's sign-in 
 
 ### Password sign-in
 
-With `passwordLogin.enabled: true`, the sign-in page asks for a username (the account, e.g. `acme-alice`) and a
-password; administrators can still paste a token.
+With `passwordLogin.enabled: true`, the sign-in page asks for an email (or the account name, e.g. `acme-alice`)
+and a password; administrators can still paste a token.
 
 ```bash
-make password ACCOUNT=acme-alice            # asks for the password twice (8 to 72 characters)
+make password ACCOUNT=carol@example.com     # asks for the password twice (8 to 72 characters)
 make password ACCOUNT=acme-alice DELETE=1   # removes it
 ```
+
+- Emails: a user with `email` and no `name` gets an account named from the whole address
+  (`carol@example.com` -> `acme-carol-example-com`). At sign-in the email must match exactly, ignoring case and
+  surrounding spaces: `carol@example.com` and `carol@example.co` are two logins, never confused. The chart
+  refuses two users with the same email, or two emails that make the same account name (set `name` on one).
+  The pod gets the email -> account map in `KOREPILOT_LOGINS`; each account carries `korepilot.io/email`, which
+  the sidebar shows.
 
 - The script has KorePilot's pod hash the password (`korepilot hash-password`, bcrypt) and stores only the hash,
   under the account's name, in the Secret `korepilot-passwords` of the accounts namespace. The chart never
@@ -240,7 +248,7 @@ user's token).
 | Path | Role |
 |---|---|
 | `backend/main.go` | both modes, `/api/contexts`, `/api/login` / `logout`, reverse proxy over `rest.TransportFor`, SPA via `go:embed`, loopback guard (kubeconfig) / same-origin guard (token) |
-| `backend/accounts.go` | tenant accounts: the namespace a user sees, password sign-in (bcrypt, lockout, TokenRequest), `korepilot hash-password` |
+| `backend/accounts.go` | tenant accounts: the namespace a user sees, password sign-in (email or account, bcrypt, lockout, TokenRequest), `korepilot hash-password` |
 | `backend/images.go` | image store: list / upload / delete API and the importer file server |
 | `frontend/src/k8s.ts` | `k8s()` fetch, `useWatchList()` = LIST + streaming WATCH into the React Query cache (410 → relist), 401 → sign-in |
 | `frontend/src/App.tsx` | shell, hash routes, sidebar, context picker (one VM namespace for now), VM table, YAML drawer, auth wrapper |

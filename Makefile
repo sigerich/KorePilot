@@ -27,7 +27,7 @@ run: build
 	./korepilot $(ARGS)
 
 IMAGE ?= ghcr.io/sigerich/korepilot
-TAG   ?= 0.2.17
+TAG   ?= 0.2.18
 NS    ?= korepilot
 ENGINE ?= $(shell command -v podman || command -v docker)
 
@@ -50,7 +50,7 @@ deploy:          ## helm install/upgrade into $(NS)
 	helm upgrade --install korepilot deploy/helm/korepilot -n $(NS) --create-namespace \
 	  --set image.repository=$(IMAGE) --set image.tag=$(TAG) $(HELM_ARGS)
 
-password:        ## set a password for password sign-in: make password ACCOUNT=kosmos-alice (DELETE=1 removes it)
+password:        ## set a password for password sign-in: make password ACCOUNT=<email or account> (DELETE=1 removes it)
 	NS=$(NS) scripts/set-password.sh $(ACCOUNT) $(if $(DELETE),--delete)
 
 test:            ## backend tests and frontend type check

@@ -22,7 +22,9 @@ func fakeAPI(t *testing.T, hashes map[string][]byte) *httptest.Server {
 	}
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tok := strings.TrimPrefix(r.Header.Get("Authorization"), bearer)
-		deny := func(code int) { writeJSON(w, code, map[string]string{"kind": "Status", "message": http.StatusText(code)}) }
+		deny := func(code int) {
+			writeJSON(w, code, map[string]string{"kind": "Status", "message": http.StatusText(code)})
+		}
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/apis/authentication.k8s.io/v1/selfsubjectreviews":
 			u, ok := users[tok]
@@ -56,7 +58,8 @@ func fakeAPI(t *testing.T, hashes map[string][]byte) *httptest.Server {
 				deny(http.StatusForbidden)
 				return
 			}
-			writeJSON(w, 200, map[string]any{"metadata": map[string]any{"annotations": map[string]string{vmNamespaceAnno: "kosmos-vms"}}})
+			writeJSON(w, 200, map[string]any{"metadata": map[string]any{"annotations": map[string]string{
+				vmNamespaceAnno: "kosmos-vms", emailAnno: "eric.martin@example.com"}}})
 		default:
 			deny(http.StatusForbidden)
 		}
@@ -74,7 +77,7 @@ func testServer(t *testing.T, api *httptest.Server, passwordLogin bool) *server 
 		if err := os.WriteFile(f, []byte("svc"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.initPasswords("korepilot", "korepilot-passwords", f); err != nil {
+		if err := s.initPasswords("korepilot", "korepilot-passwords", f, `{"Eric.Martin@example.com": "kosmos-alice", "eric.martin@example.org": "kosmos-bob"}`); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -144,6 +147,19 @@ func TestPasswordLogin(t *testing.T) {
 			t.Errorf("%s: set a cookie", tc.name)
 		}
 	}
+	// emails: exact match, trimmed and case-insensitive; a similar address is another (unknown) login
+	if w := login(s, `{"username":"  ERIC.Martin@Example.COM ","password":"correct horse"}`); w.Code != 200 {
+		t.Fatalf("email: %d %s", w.Code, w.Body)
+	}
+	for _, other := range []string{"eric.martin@example.co", "eric.martin.e@example.net", "martin@example.com", "eric.martin@example.com.evil"} {
+		if w := login(s, `{"username":"`+other+`","password":"correct horse"}`); w.Code != 401 {
+			t.Errorf("%s: got %d %s, want 401", other, w.Code, w.Body)
+		}
+	}
+	// another email maps to another account, with its own password
+	if w := login(s, `{"username":"eric.martin@example.org","password":"correct horse"}`); w.Code != 401 {
+		t.Errorf("example.org with example.com's password: got %d", w.Code)
+	}
 	// a token still signs in as before
 	if w := login(s, `{"token":"tok-admin"}`); w.Code != 200 {
 		t.Fatalf("token: %d %s", w.Code, w.Body)
@@ -197,10 +213,10 @@ func TestAccountNamespace(t *testing.T) {
 	api := fakeAPI(t, nil)
 	defer api.Close()
 	s := testServer(t, api, true)
-	if c := contextsAs(t, s, "tok-alice"); !c.Auth.Authenticated || c.VMNamespace != "kosmos-vms" || !c.Auth.Scoped || !c.Auth.Password {
+	if c := contextsAs(t, s, "tok-alice"); !c.Auth.Authenticated || c.VMNamespace != "kosmos-vms" || !c.Auth.Scoped || !c.Auth.Password || c.Auth.Login != "eric.martin@example.com" {
 		t.Fatalf("tenant user: %+v", c)
 	}
-	if c := contextsAs(t, s, "tok-admin"); !c.Auth.Authenticated || c.VMNamespace != "korepilot-vms" || c.Auth.Scoped {
+	if c := contextsAs(t, s, "tok-admin"); !c.Auth.Authenticated || c.VMNamespace != "korepilot-vms" || c.Auth.Scoped || c.Auth.Login != "" {
 		t.Fatalf("administrator: %+v", c)
 	}
 	if c := contextsAs(t, s, "expired"); c.Auth.Authenticated || c.VMNamespace != "korepilot-vms" {

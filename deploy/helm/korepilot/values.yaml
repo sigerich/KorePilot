@@ -63,8 +63,8 @@ tenants: []
 #    users:
 #      - name: alice             # ServiceAccount acme-alice
 #        role: operator          # operator: create, run, delete VMs, consoles, disks, snapshots (default)
-#      - name: bob               # viewer: read only, no consoles
-#        role: viewer
+#      - email: bob@example.com  # signs in with this email (password sign-in); ServiceAccount acme-bob-example-com,
+#        role: viewer            # or set name too. viewer: read only, no consoles
 
 tenantDefaults:
   namespacePrefix: tenant-

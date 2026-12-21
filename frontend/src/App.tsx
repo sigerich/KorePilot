@@ -234,7 +234,9 @@ function Console() {
                 : t('Loading contexts…')}
             {ctxs.data?.auth?.mode === 'token' && ctxs.data.auth.user && (
               <span className="side-user">
-                <span className="truncate" title={ctxs.data.auth.user.groups?.join(', ')}>{ctxs.data.auth.user.username}</span>
+                <span className="truncate" title={[ctxs.data.auth.user.username, ...(ctxs.data.auth.user.groups ?? [])].join('\n')}>
+                  {ctxs.data.auth.login ?? ctxs.data.auth.user.username}
+                </span>
                 <button
                   className="linkish"
                   onClick={async () => {

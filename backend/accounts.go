@@ -4,7 +4,8 @@
 // tenant's namespace. After sign-in, KorePilot reads that annotation with the user's own token (the chart
 // lets users get their tenant's accounts) and shows that namespace.
 //
-// Password sign-in, when -password-secret is set: the Secret holds <account>: <bcrypt hash>. On a match,
+// Password sign-in, when -password-secret is set: the Secret holds <account>: <bcrypt hash>. Users type their
+// account name or their email, looked up exactly (trimmed, lower case) in -logins, email -> account. On a match,
 // KorePilot asks the API server for a short-lived token of that ServiceAccount (TokenRequest) and the session
 // goes on exactly as with a pasted token: every request carries the user's token, so the user's RBAC applies.
 // For this, and only this, the pod uses its own ServiceAccount: it may get that one Secret and create tokens
@@ -15,6 +16,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -33,6 +35,7 @@ import (
 
 const (
 	vmNamespaceAnno = "korepilot.io/vm-namespace"
+	emailAnno       = "korepilot.io/email"
 	saUserPrefix    = "system:serviceaccount:"
 	bcryptCost      = 12
 	minPassword     = 8
@@ -47,16 +50,16 @@ var (
 	accountName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,251}[a-z0-9])?$`)
 )
 
-// accountNamespace: for a ServiceAccount identity, the namespace its korepilot.io/vm-namespace annotation
-// names, read with the user's own token; "" for anyone else, or when the token may not read its account.
-func (s *server) accountNamespace(r *http.Request, token string, id *identity) string {
+// accountInfo: for a ServiceAccount identity, the namespace its korepilot.io/vm-namespace annotation names
+// and its email, read with the user's own token; "" for anyone else, or when the token may not read its account.
+func (s *server) accountInfo(r *http.Request, token string, id *identity) (vmNS, email string) {
 	rest, ok := strings.CutPrefix(id.Username, saUserPrefix)
 	if !ok {
-		return ""
+		return "", ""
 	}
 	ns, name, ok := strings.Cut(rest, ":")
 	if !ok || !dnsLabel.MatchString(ns) || !accountName.MatchString(name) {
-		return ""
+		return "", ""
 	}
 	var sa struct {
 		Metadata struct {
@@ -65,12 +68,15 @@ func (s *server) accountNamespace(r *http.Request, token string, id *identity) s
 	}
 	p := "/api/v1/namespaces/" + url.PathEscape(ns) + "/serviceaccounts/" + url.PathEscape(name)
 	if _, err := s.call(r.Context(), s.transport, http.MethodGet, token, p, nil, &sa); err != nil {
-		return "" // usually 403: an administrator's account, which the chart doesn't let read itself
+		return "", "" // usually 403: an administrator's account, which the chart doesn't let read itself
 	}
 	if v := sa.Metadata.Annotations[vmNamespaceAnno]; dnsLabel.MatchString(v) {
-		return v
+		vmNS = v
 	}
-	return ""
+	if v := sa.Metadata.Annotations[emailAnno]; len(v) <= 254 && strings.Contains(v, "@") {
+		email = v
+	}
+	return vmNS, email
 }
 
 /* ---------------- password sign-in ---------------- */
@@ -79,7 +85,8 @@ type passwords struct {
 	rt     http.RoundTripper // as KorePilot's own ServiceAccount
 	ns     string            // accounts namespace: the Secret and the ServiceAccounts
 	secret string
-	dummy  []byte // compared against for unknown accounts, so they take as long as known ones
+	logins map[string]string // email (lower case) -> account
+	dummy  []byte            // compared against for unknown accounts, so they take as long as known ones
 	slots  chan struct{}
 
 	mu    sync.Mutex
@@ -91,9 +98,22 @@ type failures struct {
 	since time.Time
 }
 
-func (s *server) initPasswords(ns, secret, tokenFile string) error {
+func (s *server) initPasswords(ns, secret, tokenFile, logins string) error {
 	if !dnsLabel.MatchString(ns) {
 		return fmt.Errorf("set -accounts-namespace (got %q)", ns)
+	}
+	byEmail := map[string]string{}
+	if logins != "" {
+		var m map[string]string
+		if err := json.Unmarshal([]byte(logins), &m); err != nil {
+			return fmt.Errorf("-logins: %v", err)
+		}
+		for email, acct := range m {
+			if !accountName.MatchString(acct) {
+				return fmt.Errorf("-logins: %q maps to %q, not an account name", email, acct)
+			}
+			byEmail[normLogin(email)] = acct
+		}
 	}
 	if _, err := os.Stat(tokenFile); err != nil {
 		return fmt.Errorf("KorePilot's own token is needed (%v); the Helm chart mounts it with passwordLogin.enabled", err)
@@ -109,11 +129,14 @@ func (s *server) initPasswords(ns, secret, tokenFile string) error {
 	if err != nil {
 		return err
 	}
-	s.pw = &passwords{rt: rt, ns: ns, secret: secret, dummy: dummy,
+	s.pw = &passwords{rt: rt, ns: ns, secret: secret, logins: byEmail, dummy: dummy,
 		slots: make(chan struct{}, bcryptSlots), fails: map[string]*failures{}}
-	log.Printf("password sign-in: accounts in %s, hashes in secret %s", ns, secret)
+	log.Printf("password sign-in: accounts in %s, hashes in secret %s, %d email logins", ns, secret, len(byEmail))
 	return nil
 }
+
+// normLogin: what the user typed, as compared: trimmed, lower case. Emails match exactly, never partly.
+func normLogin(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
 
 // locked: how long the account stays locked after too many failed passwords (0: not locked).
 func (p *passwords) locked(acct string) time.Duration {
@@ -188,12 +211,23 @@ func (s *server) issueToken(ctx context.Context, acct string) (string, time.Time
 	return out.Status.Token, out.Status.ExpirationTimestamp, http.StatusOK, nil
 }
 
-func (s *server) passwordLogin(w http.ResponseWriter, r *http.Request, acct, password string) {
+func (s *server) passwordLogin(w http.ResponseWriter, r *http.Request, login, password string) {
 	if s.pw == nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "password sign-in is off: sign in with a token"})
 		return
 	}
 	wrong := map[string]string{"message": "wrong username or password"}
+	acct := normLogin(login)
+	if strings.Contains(acct, "@") {
+		var ok bool
+		if acct, ok = s.pw.logins[acct]; !ok {
+			// as slow as a wrong password, so timing doesn't tell which emails exist
+			_ = bcrypt.CompareHashAndPassword(s.pw.dummy, []byte(password))
+			log.Printf("login: unknown email")
+			writeJSON(w, http.StatusUnauthorized, wrong)
+			return
+		}
+	}
 	if !accountName.MatchString(acct) || password == "" || len(password) > 1024 {
 		writeJSON(w, http.StatusUnauthorized, wrong)
 		return

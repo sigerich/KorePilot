@@ -19,11 +19,11 @@ KorePilot is deployed in {{ .Release.Namespace }} (token mode: users sign in wit
 
 {{- if .Values.passwordLogin.enabled }}
 
-   Tenant users sign in with their account name and a password you set (make password ACCOUNT=<account>,
-   or scripts/set-password.sh <account>):
+   Tenant users sign in with their email (or account name) and a password you set
+   (make password ACCOUNT=<email or account>, or scripts/set-password.sh <email or account>):
 {{- range $t := .Values.tenants }}
 {{- range $u := $t.users }}
-     {{ $t.name }}-{{ $u.name }}
+     {{ include "korepilot.userEmail" $u | default "-" }}  ->  account {{ $t.name }}-{{ include "korepilot.userName" $u }}
 {{- end }}
 {{- end }}
 {{- else }}
@@ -31,7 +31,7 @@ KorePilot is deployed in {{ .Release.Namespace }} (token mode: users sign in wit
    Tenant users, each with a token of their own account:
 {{- range $t := .Values.tenants }}
 {{- range $u := $t.users }}
-     kubectl create token {{ $t.name }}-{{ $u.name }} -n {{ $acctNs }} --duration={{ $.Values.sessionTTL }}
+     kubectl create token {{ $t.name }}-{{ include "korepilot.userName" $u }} -n {{ $acctNs }} --duration={{ $.Values.sessionTTL }}
 {{- end }}
 {{- end }}
 {{- end }}

@@ -11,9 +11,9 @@ to a page's title.
 
 When KorePilot runs in the cluster, it first asks you to sign in:
 
-- with the **username and password** your administrator gave you, if the page asks for them;
+- with your **email and password**, if the page asks for them (your administrator sets the password);
 - or with a **Kubernetes token**: paste the token your administrator gave you (the sign-in page shows the
-  command that makes one). On the username page, *Sign in with a token instead* switches to it.
+  command that makes one). On the email page, *Sign in with a token instead* switches to it.
 
 - You see and do exactly what that token allows: KorePilot has no permissions of its own. If a button fails
   with `403 Forbidden`, your token is not allowed to do that.

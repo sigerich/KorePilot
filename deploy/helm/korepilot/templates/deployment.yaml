@@ -61,6 +61,8 @@ spec:
             {{- if .Values.passwordLogin.enabled }}
             - { name: KOREPILOT_ACCOUNTS_NAMESPACE, value: {{ include "korepilot.accountsNamespace" . | quote }} }
             - { name: KOREPILOT_PASSWORD_SECRET, value: {{ printf "%s-passwords" (include "korepilot.fullname" .) | quote }} }
+            # sign in with an email: email -> account (tenants[].users[].email)
+            - { name: KOREPILOT_LOGINS, value: {{ include "korepilot.logins" . | quote }} }
             {{- end }}
             {{- if .Values.imageStore.enabled }}
             - { name: KOREPILOT_IMAGES_DIR, value: /var/lib/korepilot/images }

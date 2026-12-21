@@ -15,6 +15,8 @@ export type AuthInfo = {
   passwordLogin?: boolean;
   /** the VM namespace comes from the signed-in account (a tenant user) */
   scoped?: boolean;
+  /** the account's email, shown instead of system:serviceaccount:… */
+  login?: string;
 };
 
 export function Login({ hint, passwordLogin, onDone }: { hint?: string; passwordLogin?: boolean; onDone: () => void }) {
@@ -94,7 +96,7 @@ export function Login({ hint, passwordLogin, onDone }: { hint?: string; password
               <div className="muted sub">{t('The token is kept in a secure cookie for this browser until it expires or you sign out.')}</div>
               {passwordLogin && (
                 <button type="button" className="linkish" onClick={() => (setWithToken(false), setErr(undefined))}>
-                  {t('Sign in with a username and password')}
+                  {t('Sign in with an email and password')}
                 </button>
               )}
             </div>
@@ -103,8 +105,10 @@ export function Login({ hint, passwordLogin, onDone }: { hint?: string; password
           <>
             <h1>{t('Sign in')}</h1>
             <label className="field">
-              <span>{t('Username')}</span>
+              <span>{t('Email or username')}</span>
               <input
+                type="text"
+                inputMode="email"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 autoComplete="username"
@@ -120,7 +124,7 @@ export function Login({ hint, passwordLogin, onDone }: { hint?: string; password
             {err && <p className="err">{err}</p>}
             <button className="btn btn-primary login-go" disabled={busy || !username.trim() || !password}>{busy ? t('Checking…') : t('Sign in')}</button>
             <div className="login-help">
-              <div className="muted sub">{t('Your administrator gives you your username and password.')}</div>
+              <div className="muted sub">{t('Your administrator gives you your password.')}</div>
               <button type="button" className="linkish" onClick={() => (setWithToken(true), setErr(undefined))}>
                 {t('Sign in with a token instead')}
               </button>

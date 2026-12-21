@@ -11,9 +11,9 @@ latérale, ou le **?** à côté du titre d'une page.
 
 Quand KorePilot tourne dans le cluster, il demande d'abord de vous connecter :
 
-- avec l'**identifiant et le mot de passe** fournis par votre administrateur, si la page les demande ;
+- avec votre **email et votre mot de passe**, si la page les demande (votre administrateur fixe le mot de passe) ;
 - ou avec un **jeton Kubernetes** : collez le jeton fourni par votre administrateur (la page de connexion
-  affiche la commande qui en crée un). Sur la page identifiant, *Se connecter plutôt avec un jeton* y passe.
+  affiche la commande qui en crée un). Sur la page email, *Se connecter plutôt avec un jeton* y passe.
 
 - Vous voyez et faites exactement ce que ce jeton autorise : KorePilot n'a aucun droit propre. Si un bouton
   échoue avec `403 Forbidden`, votre jeton n'autorise pas cette action.

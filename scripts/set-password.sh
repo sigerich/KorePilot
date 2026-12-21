@@ -5,7 +5,8 @@
 #   scripts/set-password.sh <account> --delete   remove it (password sign-in stops; tokens already issued
 #                                                stay valid until they expire)
 #
-# <account> is the ServiceAccount: <tenant>-<user> for a tenant user (e.g. kosmos-alice).
+# <account> is the user's email (looked up in the korepilot.io/email annotations) or the ServiceAccount:
+# <tenant>-<user> for a tenant user (e.g. kosmos-alice).
 # The password is hashed by KorePilot's own pod (korepilot hash-password), so nothing needs installing here;
 # only the hash is stored, under the account's name in the Secret <release>-passwords.
 #
@@ -14,13 +15,27 @@
 set -euo pipefail
 
 acct=${1:-}
-if [[ ! $acct =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]]; then
-  echo "usage: $0 <account> [--delete]   (e.g. kosmos-alice)" >&2
-  exit 2
-fi
 NS=${NS:-korepilot}
 RELEASE=${RELEASE:-korepilot}
 ACCOUNTS_NS=${ACCOUNTS_NS:-$NS}
+if [[ $acct == *@* ]]; then
+  email=$(tr '[:upper:]' '[:lower:]' <<<"$acct")
+  if [[ ! $email =~ ^[^@[:space:]\"]+@[^@[:space:]\"]+$ ]]; then
+    echo "$acct is not an email address" >&2
+    exit 2
+  fi
+  acct=$(kubectl -n "$ACCOUNTS_NS" get serviceaccounts \
+    -o jsonpath="{range .items[?(@.metadata.annotations.korepilot\.io/email==\"$email\")]}{.metadata.name}{\"\\n\"}{end}")
+  if [[ -z $acct ]]; then
+    echo "no account has the email $email: add it under tenants in the Helm values, then deploy" >&2
+    exit 1
+  fi
+  echo "$email -> account $acct" >&2
+fi
+if [[ ! $acct =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]]; then
+  echo "usage: $0 <email or account> [--delete]   (e.g. eric@example.com or kosmos-alice)" >&2
+  exit 2
+fi
 case $RELEASE in *korepilot*) full=$RELEASE ;; *) full=$RELEASE-korepilot ;; esac # the chart's fullname
 secret=$full-passwords
 
@@ -52,4 +67,4 @@ fi
 kubectl -n "$ACCOUNTS_NS" get secret "$secret" >/dev/null 2>&1 ||
   kubectl -n "$ACCOUNTS_NS" create secret generic "$secret" >/dev/null
 kubectl -n "$ACCOUNTS_NS" patch secret "$secret" --type merge -p "{\"stringData\":{\"$acct\":\"$hash\"}}" >/dev/null
-echo "password of $acct set: sign in as \"$acct\""
+echo "password of $acct set: sign in as \"${email:-$acct}\""

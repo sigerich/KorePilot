@@ -126,6 +126,7 @@ func main() {
 	acctNS := flag.String("accounts-namespace", env("KOREPILOT_ACCOUNTS_NAMESPACE", ""), "token mode: namespace of the accounts users sign in to with a password")
 	pwSecret := flag.String("password-secret", env("KOREPILOT_PASSWORD_SECRET", ""),
 		"token mode: Secret in -accounts-namespace holding <account>: <bcrypt hash> (empty: no password sign-in)")
+	logins := flag.String("logins", env("KOREPILOT_LOGINS", ""), `token mode, password sign-in: JSON {"<email>": "<account>"}, to sign in with an email`)
 	svcToken := flag.String("service-token-file", env("KOREPILOT_SERVICE_TOKEN_FILE", inClusterToken),
 		"token mode, password sign-in: KorePilot's own token, to read -password-secret and issue tokens")
 	if len(os.Args) > 1 && os.Args[1] == "hash-password" {
@@ -152,7 +153,7 @@ func main() {
 			log.Fatalf("token mode: %v", err)
 		}
 		if *pwSecret != "" {
-			if err := s.initPasswords(*acctNS, *pwSecret, *svcToken); err != nil {
+			if err := s.initPasswords(*acctNS, *pwSecret, *svcToken, *logins); err != nil {
 				log.Fatalf("password sign-in: %v", err)
 			}
 		}
@@ -383,7 +384,8 @@ type authInfo struct {
 	Hint          string    `json:"hint,omitempty"`          // how to get a token, shown on the login screen (KOREPILOT_LOGIN_HINT)
 	Password      bool      `json:"passwordLogin,omitempty"` // the login screen offers username + password
 	// The VM namespace comes from the signed-in account (a tenant user): the UI hides what is cluster-wide.
-	Scoped bool `json:"scoped,omitempty"`
+	Scoped bool   `json:"scoped,omitempty"`
+	Login  string `json:"login,omitempty"` // the account's email, shown instead of system:serviceaccount:…
 }
 
 func (s *server) contexts(w http.ResponseWriter, r *http.Request) {
@@ -402,9 +404,11 @@ func (s *server) contexts(w http.ResponseWriter, r *http.Request) {
 		if c, err := r.Cookie(tokenCookie); err == nil && c.Value != "" {
 			if id, code, err := s.whoami(r, c.Value); err == nil {
 				out.Auth.Authenticated, out.Auth.User = true, id
-				if ns := s.accountNamespace(r, c.Value, id); ns != "" {
+				ns, email := s.accountInfo(r, c.Value, id)
+				if ns != "" {
 					out.VMNamespace, out.Auth.Scoped = ns, true
 				}
+				out.Auth.Login = email
 			} else if code == http.StatusUnauthorized {
 				s.setToken(w, r, "", -1) // expired / revoked: forget it
 			}
