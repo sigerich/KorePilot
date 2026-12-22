@@ -100,6 +100,19 @@ func env(k, def string) string {
 	return def
 }
 
+// envDuration: a duration from the environment, or def; a bad value stops KorePilot.
+func envDuration(k string, def time.Duration) time.Duration {
+	v := os.Getenv(k)
+	if v == "" {
+		return def
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		log.Fatalf("%s: %v", k, err)
+	}
+	return d
+}
+
 func main() {
 	inCluster := os.Getenv("KUBERNETES_SERVICE_HOST") != ""
 	defMode := "kubeconfig"
@@ -143,6 +156,14 @@ func main() {
 	pwSecret := flag.String("password-secret", env("KOREPILOT_PASSWORD_SECRET", ""),
 		"token mode: Secret in -accounts-namespace holding <account>: <bcrypt hash> (empty: no password sign-in)")
 	logins := flag.String("logins", env("KOREPILOT_LOGINS", ""), `token mode, password sign-in: JSON {"<email>": "<account>"}, to sign in with an email`)
+	defDelay := time.Duration(0)
+	if inCluster {
+		defDelay = 3 * time.Second
+	}
+	shutdownDelay := flag.Duration("shutdown-delay", envDuration("KOREPILOT_SHUTDOWN_DELAY", defDelay),
+		"on SIGTERM, keep serving this long before closing (the pod leaving the Service; default in a cluster: 3s)")
+	shutdownTimeout := flag.Duration("shutdown-timeout", envDuration("KOREPILOT_SHUTDOWN_TIMEOUT", 25*time.Second),
+		"then wait this long for requests in progress (uploads, downloads); delay + timeout < terminationGracePeriodSeconds")
 	svcToken := flag.String("service-token-file", env("KOREPILOT_SERVICE_TOKEN_FILE", inClusterToken),
 		"token mode, password sign-in: KorePilot's own token, to read -password-secret and issue tokens")
 	if len(os.Args) > 1 && os.Args[1] == "hash-password" {
@@ -232,6 +253,7 @@ func main() {
 	}
 
 	dist, _ := fs.Sub(webFS, "web/dist")
+	var srvs []*http.Server // the UI's, then the images' and artifacts' own ports if any
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
 	mux.HandleFunc("/api/contexts", s.contexts)
@@ -248,11 +270,8 @@ func main() {
 			files := http.NewServeMux()
 			files.HandleFunc("/images/", s.images.serve)
 			files.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
-			go func() {
-				log.Printf("images: serving %s on http://%s/images/ (importers use %s)", s.images.b.where(), *imagesListen, s.images.baseURL)
-				fsrv := &http.Server{Addr: *imagesListen, Handler: files, ReadHeaderTimeout: 10 * time.Second}
-				log.Fatal(fsrv.ListenAndServe())
-			}()
+			log.Printf("images: serving %s on http://%s/images/ (importers use %s)", s.images.b.where(), *imagesListen, s.images.baseURL)
+			srvs = append(srvs, &http.Server{Addr: *imagesListen, Handler: files, ReadHeaderTimeout: 10 * time.Second})
 		}
 	}
 	mux.HandleFunc("/api/artifacts", s.artifactsAPI)
@@ -265,11 +284,8 @@ func main() {
 			files.HandleFunc(artifactsPrefix, s.artifacts.serve)
 			files.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
 			files.Handle("/{$}", http.RedirectHandler(artifactsPrefix, http.StatusFound))
-			go func() {
-				log.Printf("artifacts: serving %s on http://%s%s (clients use %s)", s.artifacts.b.where(), *artifactsListen, artifactsPrefix, s.artifacts.baseURL)
-				fsrv := &http.Server{Addr: *artifactsListen, Handler: files, ReadHeaderTimeout: 10 * time.Second}
-				log.Fatal(fsrv.ListenAndServe())
-			}()
+			log.Printf("artifacts: serving %s on http://%s%s (clients use %s)", s.artifacts.b.where(), *artifactsListen, artifactsPrefix, s.artifacts.baseURL)
+			srvs = append(srvs, &http.Server{Addr: *artifactsListen, Handler: files, ReadHeaderTimeout: 10 * time.Second})
 		}
 	}
 	mux.Handle("/", spa(http.FS(dist)))
@@ -282,8 +298,9 @@ func main() {
 		h = sameOrigin(mux)
 		log.Printf("korepilot (token) on http://%s -> %s", *listen, s.apiServer)
 	}
-	srv := &http.Server{Addr: *listen, Handler: h, ReadHeaderTimeout: 10 * time.Second}
-	log.Fatal(srv.ListenAndServe())
+	sd := newShutdown(*shutdownDelay, *shutdownTimeout)
+	srvs = append([]*http.Server{{Addr: *listen, Handler: sd.wrap(h), ReadHeaderTimeout: 10 * time.Second}}, srvs...)
+	sd.serve(srvs...)
 }
 
 /* ---------------- token mode ---------------- */

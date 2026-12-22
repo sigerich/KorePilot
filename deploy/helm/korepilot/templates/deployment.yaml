@@ -33,6 +33,9 @@ spec:
       {{- end }}
     spec:
       serviceAccountName: {{ include "korepilot.fullname" . }}
+      # On SIGTERM KorePilot serves 3s more (leaving the endpoints), ends watches, then lets uploads and
+      # downloads finish for up to 25s, and exits 0. Keep this above 3 + 25.
+      terminationGracePeriodSeconds: 30
       automountServiceAccountToken: {{ include "korepilot.ownToken" . | eq "true" }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}

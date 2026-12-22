@@ -108,7 +108,7 @@ permissions of its own (unless [password sign-in](#password-sign-in) is on); it 
 the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.29      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.30      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -121,7 +121,7 @@ Outside a cluster the same mode runs with `./korepilot -mode token -api-server h
 The chart is also published as an OCI artifact, so a cluster can be installed without this repository:
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.29 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.30 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -393,6 +393,10 @@ Outside a cluster: `-s3-endpoint`, `-s3-bucket`, `-s3-prefix`, `-s3-region`, and
   `h2` this goes away; over plain HTTP/1.1 (port-forward, `make run`) a further list on a page would stall.
   The Kubernetes side stops the VM, VMI and node streams, watches only the open list, and polls on detail pages
   and on its Network page.
+- **Stopping** (a rollout, a node drain, Ctrl-C): on SIGTERM KorePilot keeps serving for `-shutdown-delay`
+  (3s in a cluster, while the pod leaves the Service), then closes its ports, ends the live lists (the browser
+  reopens them on the new pod), lets uploads and downloads in progress finish for up to `-shutdown-timeout`
+  (25s), and exits 0. Consoles reconnect. An upload still running after that is cut, and starts over.
 - **Image port 8081 is unauthenticated** by design (the CDI importer can't sign in). It is only on the in-cluster
   Service; anything in the cluster that can reach it can download the images.
 - **Artifacts are public** by design: anyone who reaches KorePilot (in the cluster, or the UI host through Envoy)
