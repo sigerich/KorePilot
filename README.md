@@ -5,13 +5,15 @@ on Kubernetes, with VNC and serial consoles, snapshots, CDI DataVolumes, GPUs an
 
 It is a React app with a small Go backend. The backend knows nothing about KubeVirt: it forwards
 `/k8s/{context}/...` to the Kubernetes API server, with either your kubeconfig (on a workstation) or the
-signed-in user's token (in a cluster). It also keeps an optional store of disk images for CDI.
+signed-in user's token (in a cluster). It also keeps an optional store of disk images for CDI, and one of
+artifacts (antivirus databases, CVE feeds…) served to anyone over HTTP.
 
 ```
 browser ──/api/contexts, /api/login──► Go backend ── kubeconfig mode: reads ~/.kube/config
         ──/k8s/{ctx}/apis/...────────► reverse proxy ──(kubeconfig credentials, or the user's token)──► kube-apiserver
         ──ws /k8s/{ctx}/.../vnc──────►   (upgrade passthrough)                                       └► virt-api (VNC, serial)
         ──/api/images────────────────► image store (PVC) ◄──:8081 /images/{name}── CDI importer pods
+        ──/api/artifacts─────────────► artifact store (PVC) ◄──:8082 /artifacts/{path}── anyone (public Service)
 ```
 
 English and French UI, light and dark themes (switches at the bottom of the sidebar).
@@ -106,7 +108,7 @@ permissions of its own (unless [password sign-in](#password-sign-in) is on); it 
 the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.24      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.25      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -119,7 +121,7 @@ Outside a cluster the same mode runs with `./korepilot -mode token -api-server h
 The chart is also published as an OCI artifact, so a cluster can be installed without this repository:
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.24 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.25 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -149,6 +151,11 @@ Chart values (`deploy/helm/korepilot/values.yaml`):
 | `imageStore.persistence.size` | `100Gi` | PVC for uploaded images (kept on `helm uninstall`); `existingClaim` to reuse one |
 | `imageStore.maxUploadSize` | `""` | e.g. `50Gi`; empty = no limit |
 | `imageStore.port` | `8081` | where importer pods download images; internal only |
+| `artifactStore.enabled` | `false` | the Artifacts page: files served to anyone over HTTP, its PVC, port and Service (see [Artifact store](#artifact-store)) |
+| `artifactStore.publicUrl` | `""` | the address clients download from, shown in the UI; empty = the in-cluster Service |
+| `artifactStore.service.type` / `port` | `ClusterIP` / `80` | the `<release>-artifacts` Service; `LoadBalancer` or `NodePort` to reach it directly |
+| `artifactStore.persistence.size` | `10Gi` | PVC for artifacts (kept on `helm uninstall`); `existingClaim` to reuse one |
+| `artifactStore.maxUploadSize` | `""` | e.g. `10Gi`; empty = no limit |
 | `secureCookie` | `true` | always mark the session cookie `Secure` (TLS ends at a proxy in front) |
 | `sessionTTL` | `12h` | how long the browser keeps the token (the token's own expiry still applies) |
 | `ingress.enabled` / `ingress.tls` | off | alternative to Envoy; use TLS |
@@ -264,6 +271,33 @@ the VM wizard, the "HTTP(S) URL (KorePilot images)" source starts on these image
 uploading and deleting need the right to create DataVolumes in the namespace (`SelfSubjectAccessReview` with the
 user's token).
 
+### Artifact store
+
+The Artifacts page keeps files in folders and serves them to anyone, over plain HTTP, at
+`<publicUrl>/<folder>/<file>` (default `http://korepilot-artifacts.<namespace>.svc/artifacts/`): antivirus
+databases, CVE feeds, installers. A folder's address returns a plain HTML listing; files support Range, HEAD and
+`If-Modified-Since`, and are written to a temp file and renamed when complete. They are never served as HTML or
+script (`application/octet-stream` for those, `nosniff`, a `sandbox` CSP).
+
+The artifacts are on their own port (8082) behind their own Service, `<release>-artifacts`: expose that one
+(`artifactStore.service.type: LoadBalancer`, a NodePort, or an Envoy / Gateway route to it) without exposing the
+UI or the image port, and set `artifactStore.publicUrl` to the address clients use. The public port serves
+`GET` / `HEAD` only; uploads go through the UI's `/api/artifacts`.
+
+Listing needs a valid token; uploading and deleting need `create` / `delete` on `artifacts.korepilot.io`. That API
+doesn't exist: RBAC grants it all the same, and KorePilot asks with a `SelfSubjectAccessReview` with the user's
+token. The chart grants it to administrators and the login account, not to tenant users; grant it to any other
+account with a ClusterRole. Scripts send the token as a header:
+
+```bash
+TOKEN=$(kubectl create token korepilot-user -n korepilot --duration=1h)
+curl -fT daily.cvd -H "Authorization: Bearer $TOKEN" "https://korepilot.example.com/api/artifacts/clamav/daily.cvd?overwrite=1"
+curl -f -X DELETE -H "Authorization: Bearer $TOKEN" "https://korepilot.example.com/api/artifacts/clamav?recursive=1"
+```
+
+Outside a cluster the store is on by default in `~/.local/share/korepilot/artifacts` (`-artifacts-dir`,
+`-artifacts-listen`, `-artifacts-url`, `-artifacts-max-size`; `-artifacts-dir off` to disable).
+
 ## Code map
 
 | Path | Role |
@@ -271,6 +305,7 @@ user's token).
 | `backend/main.go` | both modes, `/api/contexts`, `/api/login` / `logout`, reverse proxy over `rest.TransportFor`, SPA via `go:embed`, loopback guard (kubeconfig) / same-origin guard (token) |
 | `backend/accounts.go` | tenant accounts: the namespace a user sees, password sign-in (email or account, bcrypt, lockout, TokenRequest), `korepilot hash-password` |
 | `backend/images.go` | image store: list / upload / delete API and the importer file server |
+| `backend/artifacts.go` | artifact store: folders, list / upload / delete API, the public file server and its listings |
 | `frontend/src/k8s.ts` | `k8s()` fetch, `useWatchList()` = LIST + streaming WATCH into the React Query cache (410 → relist), 401 → sign-in |
 | `frontend/src/App.tsx` | shell, hash routes, sidebar, context picker (one VM namespace for now), VM table, YAML drawer, auth wrapper |
 | `frontend/src/VmDetail.tsx`, `actions.tsx`, `VmProfile.tsx` | VM page, VM actions, change profile / size |
@@ -278,6 +313,7 @@ user's token).
 | `frontend/src/tags.ts` | VM tags: labels `tags.korepilot.io/<key>`, parsed from "web, env=prod" |
 | `frontend/src/InstanceTypes.tsx` | instancetypes and preferences |
 | `frontend/src/Storage.tsx`, `Images.tsx`, `images.ts` | DataVolumes and PVCs tabs, image store |
+| `frontend/src/Artifacts.tsx`, `artifacts.ts` | the Artifacts page: folders, uploads, the `curl` hint |
 | `frontend/src/Snapshots.tsx` | snapshots and restores |
 | `frontend/src/Nodes.tsx`, `Network.tsx` | nodes, network objects |
 | `frontend/src/Workloads.tsx` | the Kubernetes side: workload lists and pages, logs, restart, scale |
@@ -303,6 +339,8 @@ user's token).
   and on its Network page.
 - **Image port 8081 is unauthenticated** by design (the CDI importer can't sign in). It is only on the in-cluster
   Service; anything in the cluster that can reach it can download the images.
+- **Artifact port 8082 is public** by design: anyone who reaches the `<release>-artifacts` Service downloads every
+  artifact. Don't put anything private there.
 - **Uploads** go in one request: the page has to stay open until it finishes, and an interrupted upload starts
   over.
 - **Source types**: the forms offer S3, HTTP and existing DataVolume. Registry and blank disks are still in the

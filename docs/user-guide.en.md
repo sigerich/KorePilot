@@ -237,6 +237,31 @@ The Images page keeps disk images inside KorePilot, ready to become VM disks wit
 Uploading and deleting need the right to create DataVolumes. If the page says the image store is off, ask your
 administrator.
 
+<a id="artifacts"></a>
+## Artifacts
+
+The Artifacts page keeps files that KorePilot hands out to **anyone** over plain HTTP: antivirus databases
+(e.g. ClamAV's `main.cvd`, `daily.cvd`), CVE and vulnerability feeds, installers, configuration bundles. Unlike
+images, they live in folders.
+
+- **Upload files** (several at once), or drop them on the page. They go into the folder you're in. **New folder**
+  opens an empty one; it's created with the first file you upload into it.
+- A name that exists is skipped unless you tick **Replace**. Clients never get a half-uploaded file: it appears
+  once complete.
+- **Copy** gives the address clients download from: a file, or a folder, whose address shows a plain listing
+  (handy for `wget -r` or a browser). Downloads support resuming (HTTP Range).
+- **Delete** removes a file, or a folder and everything in it. A folder disappears once it's empty.
+- **From a script** shows the `curl` command that uploads or replaces a file with a Kubernetes token, to refresh
+  an antivirus database every night, for instance:
+
+  ```bash
+  curl -fT daily.cvd -H "Authorization: Bearer $TOKEN" "https://<KorePilot>/api/artifacts/clamav/daily.cvd?overwrite=1"
+  ```
+
+Files are never shown as web pages (an uploaded `.html` downloads as a file). Uploading and deleting need the
+right to manage artifacts, which administrators have; tenant users can only look. If the page says the artifact
+store is off, or the address shown is an in-cluster one, ask your administrator.
+
 <a id="sizes"></a>
 ## Sizes & profiles
 

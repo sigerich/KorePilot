@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { IconCamera, IconClock, IconCpu, IconCube, IconDisk, IconImage, IconLayers, IconMenu, IconNetwork, IconPlus, IconMonitor, IconSearch, IconServer, IconX } from './Icons';
+import { IconCamera, IconClock, IconCpu, IconCube, IconDisk, IconFolder, IconImage, IconLayers, IconMenu, IconNetwork, IconPlus, IconMonitor, IconSearch, IconServer, IconX } from './Icons';
 import { k8s, R, resPath, useWatchList } from './k8s';
 import { NAD, NetPol, NetworkView, Service } from './Network';
 import { Node, NodeDetail, NodeLink, NodesList } from './Nodes';
 import { Serial } from './Serial';
 import { DV, StorageView } from './Storage';
+import { ArtifactsView } from './Artifacts';
 import { ImagesView } from './Images';
 import { AboutDialog, useAbout } from './About';
 import { InstanceType, InstanceTypesView, Preference } from './InstanceTypes';
@@ -54,11 +55,11 @@ const restore = (k: string) => localStorage.getItem(`korepilot.${k}`) ?? undefin
 
 // Tiny hash router: #/vm/<name>, #/nodes, #/node/<name>, #/k8s/<kind>[/<namespace>/<name>], #/help/<section>;
 // anything else is the VM list.
-type Route = { view: 'vms' | 'vm' | 'nodes' | 'node' | 'network' | 'storage' | 'images' | 'snapshots' | 'instancetypes' | 'new' | 'k8s' | 'help'; name?: string };
+type Route = { view: 'vms' | 'vm' | 'nodes' | 'node' | 'network' | 'storage' | 'images' | 'artifacts' | 'snapshots' | 'instancetypes' | 'new' | 'k8s' | 'help'; name?: string };
 function parseHash(): Route {
-  const m = location.hash.match(/^#\/(vm|node|nodes|network|storage|images|snapshots|instancetypes|new|k8s|help)(?:\/(.+))?$/);
+  const m = location.hash.match(/^#\/(vm|node|nodes|network|storage|images|artifacts|snapshots|instancetypes|new|k8s|help)(?:\/(.+))?$/);
   if (!m) return { view: 'vms' };
-  if (m[1] === 'new' || m[1] === 'k8s' || m[1] === 'help') return { view: m[1], name: m[2] && decodeURIComponent(m[2]) };
+  if (m[1] === 'new' || m[1] === 'k8s' || m[1] === 'help' || m[1] === 'artifacts') return { view: m[1], name: m[2] && decodeURIComponent(m[2]) };
   if (m[1] === 'nodes' || m[1] === 'network' || m[1] === 'storage' || m[1] === 'images' || m[1] === 'snapshots' || m[1] === 'instancetypes') return { view: m[1] };
   return m[2] ? { view: m[1] as 'vm' | 'node', name: decodeURIComponent(m[2]) } : { view: 'vms' };
 }
@@ -253,6 +254,10 @@ function Console() {
             <IconImage />
             <span className="truncate">{t('Images')}</span>
           </a>
+          <a className={`onto-item ${route.view === 'artifacts' ? 'active' : ''}`} href="#/artifacts" onClick={() => setNavOpen(false)}>
+            <IconFolder />
+            <span className="truncate">{t('Artifacts')}</span>
+          </a>
           <a className={`onto-item ${route.view === 'instancetypes' ? 'active' : ''}`} href="#/instancetypes" onClick={() => setNavOpen(false)}>
             <IconLayers />
             <span className="truncate">{t('Sizes & profiles')}</span>
@@ -350,6 +355,8 @@ function Console() {
             prefs={nsPrefs.data?.items}
             error={(clusterTypes.error ?? clusterPrefs.error) as Error | null}
           />
+        ) : route.view === 'artifacts' && ctx ? (
+          <ArtifactsView ctx={ctx} dir={route.name} />
         ) : route.view === 'images' && ctx ? (
           <ImagesView ctx={ctx} ns={ns} dvs={dvs.data?.items ?? []} vms={vms.data?.items ?? []} />
         ) : route.view === 'storage' && ctx ? (

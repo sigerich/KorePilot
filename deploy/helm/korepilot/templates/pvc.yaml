@@ -15,3 +15,21 @@ spec:
     requests:
       storage: {{ .Values.imageStore.persistence.size }}
 {{- end }}
+{{- if and .Values.artifactStore.enabled (not .Values.artifactStore.persistence.existingClaim) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "korepilot.fullname" . }}-artifacts
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep   # artifacts survive helm uninstall
+spec:
+  accessModes: [{{ .Values.artifactStore.persistence.accessMode }}]
+  {{- with .Values.artifactStore.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.artifactStore.persistence.size }}
+{{- end }}

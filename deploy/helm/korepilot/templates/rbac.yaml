@@ -26,7 +26,7 @@ kind: ClusterRole
 metadata:
   name: {{ $name }}-viewer
   labels: {{- include "korepilot.labels" . | nindent 4 }}
-rules: {{- include "korepilot.viewerRules" .Values.loginAccount.workloads | nindent 2 }}
+rules: {{- include "korepilot.viewerRules" (merge (dict "artifacts" true) .Values.loginAccount.workloads) | nindent 2 }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

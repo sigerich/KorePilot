@@ -196,17 +196,24 @@ func (s *server) deleteImage(w http.ResponseWriter, name string) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// requireLogin: in token mode, a token the API server accepts (the cookie alone proves nothing).
+// requireLogin: in token mode, a token the API server accepts (the cookie alone proves nothing). Scripts
+// (curl uploading a fresh antivirus database…) send "Authorization: Bearer <token>" instead of the cookie;
+// a browser can't add that header to a cross-site request without CORS, which we don't allow.
 func (s *server) requireLogin(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if s.mode != "token" {
 		return "", true // kubeconfig mode: localOnly already limits this to the workstation owner
 	}
-	c, err := r.Cookie(tokenCookie)
-	if err != nil || c.Value == "" {
+	token := ""
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		token = strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
+	} else if c, err := r.Cookie(tokenCookie); err == nil {
+		token = c.Value
+	}
+	if token == "" {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "not logged in"})
 		return "", false
 	}
-	if _, code, err := s.whoami(r, c.Value); err != nil {
+	if _, code, err := s.whoami(r, token); err != nil {
 		if code == http.StatusUnauthorized {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"message": err.Error()})
 		} else {
@@ -214,7 +221,7 @@ func (s *server) requireLogin(w http.ResponseWriter, r *http.Request) (string, b
 		}
 		return "", false
 	}
-	return c.Value, true
+	return token, true
 }
 
 // mayManageImages: the user can create DataVolumes in ?namespace= (what an uploaded image is for).

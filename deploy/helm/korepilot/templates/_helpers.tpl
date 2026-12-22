@@ -98,10 +98,26 @@ kubectl create token {{ .Values.loginAccount.name }} -n {{ .Release.Namespace }}
   resources: [pods/log]
   verbs: [get]
 {{- end }}
+{{- if .artifacts }}
+# Artifacts page: upload and delete. Not a real API: KorePilot asks for this with a SelfSubjectAccessReview.
+- apiGroups: [korepilot.io]
+  resources: [artifacts]
+  verbs: [create, delete]
+{{- end }}
 {{- if .operate }}
 # restart = patch the pod template, scale = patch the scale subresource
 - apiGroups: [apps]
   resources: [deployments, statefulsets, daemonsets, deployments/scale, statefulsets/scale]
   verbs: [get, patch]
 {{- end }}
+{{- end -}}
+
+
+{{/* Where artifact clients download from: artifactStore.publicUrl, else the artifacts Service in the cluster. */}}
+{{- define "korepilot.artifactsUrl" -}}
+{{- if .Values.artifactStore.publicUrl -}}
+{{ .Values.artifactStore.publicUrl }}
+{{- else -}}
+http://{{ include "korepilot.fullname" . }}-artifacts.{{ .Release.Namespace }}.svc{{ if ne (int .Values.artifactStore.service.port) 80 }}:{{ .Values.artifactStore.service.port }}{{ end }}/artifacts/
+{{- end -}}
 {{- end -}}

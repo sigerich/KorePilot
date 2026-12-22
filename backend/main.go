@@ -20,11 +20,14 @@
 //	ANY  /k8s/{context}/<k8s path>   -> reverse proxy to that context's API server
 //	                                    (WebSocket upgrades for VNC/serial and streaming watches pass through)
 //	/api/images[/{name}]             -> image store (list / upload / delete, see images.go)
+//	/api/artifacts[/{path}]          -> artifact store (list / upload / delete, see artifacts.go)
 //	GET  /healthz                    -> 200
 //	everything else                  -> embedded SPA (web/dist)
 //
 // With an image store (on by default outside a cluster, -images-dir), uploaded disk images are served for CDI importers at /images/{name}, on
 // -images-listen (its own port, kept off the UI port) or else on the UI port.
+// With an artifact store (likewise, -artifacts-dir), its files are served to anyone at /artifacts/{path}, on
+// -artifacts-listen (its own port, the one to expose outside the cluster) or else on the UI port.
 package main
 
 import (
@@ -86,7 +89,8 @@ type server struct {
 	tls       rest.TLSClientConfig // how to trust the API server
 	pw        *passwords           // nil: no password sign-in
 
-	images *imageStore // nil: no image store
+	images    *imageStore    // nil: no image store
+	artifacts *artifactStore // nil: no artifact store
 }
 
 func env(k, def string) string {
@@ -122,6 +126,11 @@ func main() {
 	imagesListen := flag.String("images-listen", env("KOREPILOT_IMAGES_LISTEN", ""), "address serving /images/ to CDI importers (empty: the UI address)")
 	imagesURL := flag.String("images-url", env("KOREPILOT_IMAGES_URL", ""), "how importer pods reach /images/, e.g. http://korepilot.korepilot.svc:8081/images/")
 	vmNS := flag.String("vm-namespace", env("KOREPILOT_VM_NAMESPACE", "korepilot-vms"), "namespace holding the VMs (the UI manages VMs, disks and snapshots there)")
+	artifactsDir := flag.String("artifacts-dir", env("KOREPILOT_ARTIFACTS_DIR", defaultArtifactsDir(inCluster)),
+		"keep artifacts here and serve them to anyone (\"off\": no artifact store; default outside a cluster: ~/.local/share/korepilot/artifacts)")
+	artifactsListen := flag.String("artifacts-listen", env("KOREPILOT_ARTIFACTS_LISTEN", ""), "address serving /artifacts/ publicly (empty: the UI address)")
+	artifactsURL := flag.String("artifacts-url", env("KOREPILOT_ARTIFACTS_URL", ""), "how clients reach /artifacts/, shown in the UI, e.g. https://files.example.com/artifacts/")
+	artifactsMax := flag.String("artifacts-max-size", env("KOREPILOT_ARTIFACTS_MAX_SIZE", ""), "largest artifact upload accepted, e.g. 10Gi (empty: no limit)")
 	imagesMax := flag.String("images-max-size", env("KOREPILOT_IMAGES_MAX_SIZE", ""), "largest upload accepted, e.g. 50Gi (empty: no limit)")
 	acctNS := flag.String("accounts-namespace", env("KOREPILOT_ACCOUNTS_NAMESPACE", ""), "token mode: namespace of the accounts users sign in to with a password")
 	pwSecret := flag.String("password-secret", env("KOREPILOT_PASSWORD_SECRET", ""),
@@ -171,6 +180,16 @@ func main() {
 		}
 	}
 
+	if *artifactsDir != "" && *artifactsDir != "off" {
+		var err error
+		if s.artifacts, err = setupArtifacts(*artifactsDir, *artifactsURL, *artifactsListen, *listen, *artifactsMax); err != nil {
+			if *artifactsDir != defaultArtifactsDir(inCluster) {
+				log.Fatalf("artifact store: %v", err)
+			}
+			log.Printf("artifact store off: %v", err)
+		}
+	}
+
 	dist, _ := fs.Sub(webFS, "web/dist")
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
@@ -191,6 +210,23 @@ func main() {
 			go func() {
 				log.Printf("images: serving %s on http://%s/images/ (importers use %s)", s.images.dir, *imagesListen, s.images.baseURL)
 				fsrv := &http.Server{Addr: *imagesListen, Handler: files, ReadHeaderTimeout: 10 * time.Second}
+				log.Fatal(fsrv.ListenAndServe())
+			}()
+		}
+	}
+	mux.HandleFunc("/api/artifacts", s.artifactsAPI)
+	mux.HandleFunc("/api/artifacts/", s.artifactsAPI)
+	if s.artifacts != nil {
+		if *artifactsListen == "" {
+			mux.HandleFunc(artifactsPrefix, s.artifacts.serve)
+		} else {
+			files := http.NewServeMux()
+			files.HandleFunc(artifactsPrefix, s.artifacts.serve)
+			files.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
+			files.Handle("/{$}", http.RedirectHandler(artifactsPrefix, http.StatusFound))
+			go func() {
+				log.Printf("artifacts: serving %s on http://%s%s (clients use %s)", s.artifacts.dir, *artifactsListen, artifactsPrefix, s.artifacts.baseURL)
+				fsrv := &http.Server{Addr: *artifactsListen, Handler: files, ReadHeaderTimeout: 10 * time.Second}
 				log.Fatal(fsrv.ListenAndServe())
 			}()
 		}

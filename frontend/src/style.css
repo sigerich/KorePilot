@@ -682,3 +682,9 @@ td.col-actions { white-space: nowrap; }
   background: #0b1016; color: #e4e9f0; font-family: var(--mono); font-size: 12px; line-height: 1.5;
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
+
+/* ---------- artifacts ---------- */
+.crumbs-part { display: contents; }
+.notice p { margin: 0; }
+.script-line { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+.script-line code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; padding: 4px 8px; border-radius: 4px; background: var(--panel); border: 1px solid var(--border); font-size: 12px; }
