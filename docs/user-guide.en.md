@@ -287,6 +287,25 @@ Each running VM has its own pod (`virt-launcher-…`). The Pods list hides them;
 
 Logs, restart and scale need rights that your administrator may not have given you.
 
+<a id="kubernetes-network"></a>
+### Services and gateways
+
+**Services & gateways**, under *Network* in the sidebar, shows how traffic reaches the namespace's workloads
+(or every namespace's). Ingress objects are not shown.
+
+- **Topology**: gateways → services → the workloads behind them (Deployments, StatefulSets, DaemonSets, VMs,
+  bare pods), with how many of their pods are ready. A red line means none is. Click a gateway or a service for
+  its YAML, a workload for its page. With more than 40 services, pick a namespace or filter by name.
+- **Gateways**: their class, addresses, listeners (protocol, port, hostname) and status. A listener in red has a
+  problem: hover it for the reason.
+- **Routes**: HTTPRoutes and GRPCRoutes, the gateways they attach to and whether each accepted them, their
+  hostnames, and each rule as *matches → backends*.
+- **Services**: type, cluster IP, external address (*pending* while a LoadBalancer waits for one), ports, ready
+  pods, and the gateways that route to them.
+
+The *Gateways* and *Routes* sections need the Gateway API (`gateway.networking.k8s.io`) on the cluster; without
+it the page says so and shows the services only. The page refreshes every 10 seconds.
+
 <a id="windows"></a>
 ## Windows VMs
 

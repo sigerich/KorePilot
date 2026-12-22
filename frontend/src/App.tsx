@@ -15,6 +15,7 @@ import { TermKind, VmActions } from './actions';
 import { VmDetail } from './VmDetail';
 import { Vnc } from './Vnc';
 import { Wizard } from './Wizard';
+import { K8sNetwork } from './K8sNetwork';
 import { KIND_LIST, KINDS, parseWorkload, WorkloadsView } from './Workloads';
 import { HelpLink, ThemeSwitch, YamlDrawer } from './ui';
 import { hasTag, tagsOf, tagText } from './tags';
@@ -111,6 +112,7 @@ function Console() {
   const side = route.view === 'help' ? lastSide : route.view === 'k8s' ? 'k8s' : 'virt';
   useEffect(() => setLastSide(side), [side]);
   const workload = parseWorkload(route.view === 'k8s' ? route.name : undefined);
+  const k8sNet = route.view === 'k8s' && route.name?.split('/')[0] === 'network'; // #/k8s/network
 
   // The Kubernetes side loads its own data (Workloads.tsx): these three streams stop while it is open.
   const virtCtx = side === 'virt' ? ctx : undefined;
@@ -200,13 +202,20 @@ function Console() {
         {side === 'k8s' ? (
         <>
         <div className="side-head">{t('Workloads')}</div>
-        <div className="onto-list grow">
+        <div className="onto-list">
           {KIND_LIST.map((k) => (
-            <a key={k} className={`onto-item ${route.view === 'k8s' && workload.kind === k ? 'active' : ''}`} href={`#/k8s/${k}`} onClick={() => setNavOpen(false)}>
+            <a key={k} className={`onto-item ${route.view === 'k8s' && !k8sNet && workload.kind === k ? 'active' : ''}`} href={`#/k8s/${k}`} onClick={() => setNavOpen(false)}>
               {k === 'jobs' || k === 'cronjobs' ? <IconClock /> : k === 'pods' ? <IconCube /> : <IconLayers />}
               <span className="truncate">{KINDS[k].label}</span>
             </a>
           ))}
+        </div>
+        <div className="side-head">{t('Network')}</div>
+        <div className="onto-list grow">
+          <a className={`onto-item ${k8sNet ? 'active' : ''}`} href="#/k8s/network" onClick={() => setNavOpen(false)}>
+            <IconNetwork />
+            <span className="truncate">{t('Services & gateways')}</span>
+          </a>
         </div>
         </>
         ) : (
@@ -315,7 +324,9 @@ function Console() {
             <HelpView topic={route.name} />
           </Suspense>
         ) : route.view === 'k8s' ? (
-          ctx ? <WorkloadsView ctx={ctx} route={route.name} vmNs={ns} fixedNs={scoped ? ns : undefined} /> : <div className="state"><p>{t('Loading…')}</p></div>
+          !ctx ? <div className="state"><p>{t('Loading…')}</p></div>
+            : k8sNet ? <K8sNetwork key={`${ctx}/${scoped ? ns : ''}`} ctx={ctx} vmNs={ns} fixedNs={scoped ? ns : undefined} />
+              : <WorkloadsView ctx={ctx} route={route.name} vmNs={ns} fixedNs={scoped ? ns : undefined} />
         ) : route.view === 'snapshots' && ctx ? (
           <SnapshotsView
             ctx={ctx}

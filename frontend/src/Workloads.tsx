@@ -146,11 +146,11 @@ const msg = (e: unknown) => (e as Error).message;
 
 // ---------------------------------------------------------------- list
 
-const NS_KEY = (ctx: string) => `korepilot.k8sNs.${ctx}`;
+export const NS_KEY = (ctx: string) => `korepilot.k8sNs.${ctx}`;
 const MAX_ROWS = 500;
 
 /** Namespace picker; a token that may not list namespaces types one instead. */
-function NsPicker({ ctx, value, onChange }: { ctx: string; value: string; onChange: (ns: string) => void }) {
+export function NsPicker({ ctx, value, onChange }: { ctx: string; value: string; onChange: (ns: string) => void }) {
   const list = useQuery({
     queryKey: ['namespaces', ctx],
     retry: false,

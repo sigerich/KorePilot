@@ -106,7 +106,7 @@ permissions of its own (unless [password sign-in](#password-sign-in) is on); it 
 the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.23      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.24      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -119,7 +119,7 @@ Outside a cluster the same mode runs with `./korepilot -mode token -api-server h
 The chart is also published as an OCI artifact, so a cluster can be installed without this repository:
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.23 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.24 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -281,6 +281,7 @@ user's token).
 | `frontend/src/Snapshots.tsx` | snapshots and restores |
 | `frontend/src/Nodes.tsx`, `Network.tsx` | nodes, network objects |
 | `frontend/src/Workloads.tsx` | the Kubernetes side: workload lists and pages, logs, restart, scale |
+| `frontend/src/K8sNetwork.tsx` | the Kubernetes side's Network page: services, Gateway API gateways and routes |
 | `frontend/src/Metrics.tsx`, `prom.ts` | charts, Prometheus discovery and queries |
 | `frontend/src/Vnc.tsx`, `Serial.tsx` | consoles |
 | `frontend/src/Login.tsx`, `About.tsx`, `theme.ts` | sign-in page (token, or username and password), About dialog, light / dark theme |
@@ -298,7 +299,8 @@ user's token).
 - **Connection limit**: each live list is one streaming HTTP request. Over HTTP/1.1 browsers allow 6 per host,
   and the Network page already uses 6 (VMs, VMIs, nodes, NADs, Services, NetworkPolicies). Through Envoy with
   `h2` this goes away; over plain HTTP/1.1 (port-forward, `make run`) a further list on a page would stall.
-  The Kubernetes side stops the VM, VMI and node streams, watches only the open list, and polls on detail pages.
+  The Kubernetes side stops the VM, VMI and node streams, watches only the open list, and polls on detail pages
+  and on its Network page.
 - **Image port 8081 is unauthenticated** by design (the CDI importer can't sign in). It is only on the in-cluster
   Service; anything in the cluster that can reach it can download the images.
 - **Uploads** go in one request: the page has to stay open until it finishes, and an interrupted upload starts

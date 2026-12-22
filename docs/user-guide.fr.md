@@ -311,6 +311,26 @@ pods de VM** pour les voir.
 Les journaux, le redémarrage et la mise à l'échelle demandent des droits que votre administrateur ne vous a
 peut-être pas donnés.
 
+<a id="kubernetes-network"></a>
+### Services et gateways
+
+**Services et gateways**, sous *Réseau* dans la barre latérale, montre comment le trafic atteint les charges de
+travail du namespace (ou de tous les namespaces). Les objets Ingress ne sont pas affichés.
+
+- **Topologie** : gateways → services → les charges de travail derrière eux (Deployments, StatefulSets,
+  DaemonSets, VM, pods seuls), avec le nombre de leurs pods prêts. Un trait rouge signifie qu'aucun ne l'est.
+  Cliquez sur une gateway ou un service pour son YAML, sur une charge de travail pour sa page. Au-delà de 40
+  services, choisissez un namespace ou filtrez par nom.
+- **Gateways** : leur classe, leurs adresses, leurs listeners (protocole, port, nom d'hôte) et leur état. Un
+  listener en rouge a un problème : survolez-le pour la raison.
+- **Routes** : les HTTPRoutes et GRPCRoutes, les gateways auxquelles elles s'attachent et si chacune les a
+  acceptées, leurs noms d'hôte, et chaque règle sous la forme *correspondances → backends*.
+- **Services** : type, IP de cluster, adresse externe (*en attente* tant qu'un LoadBalancer n'en a pas), ports,
+  pods prêts, et les gateways qui y routent.
+
+Les sections *Gateways* et *Routes* demandent la Gateway API (`gateway.networking.k8s.io`) sur le cluster ;
+sans elle, la page l'indique et ne montre que les services. La page se rafraîchit toutes les 10 secondes.
+
 <a id="windows"></a>
 ## VM Windows
 

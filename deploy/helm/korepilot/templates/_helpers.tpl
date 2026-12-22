@@ -85,6 +85,13 @@ kubectl create token {{ .Values.loginAccount.name }} -n {{ .Release.Namespace }}
 - apiGroups: [batch]
   resources: [jobs, cronjobs]
   verbs: [get, list, watch]
+# Network page: which pods back each service, and the Gateway API (no Ingress)
+- apiGroups: [discovery.k8s.io]
+  resources: [endpointslices]
+  verbs: [get, list, watch]
+- apiGroups: [gateway.networking.k8s.io]
+  resources: [gateways, httproutes, grpcroutes]
+  verbs: [get, list, watch]
 {{- end }}
 {{- if .logs }}
 - apiGroups: [""]

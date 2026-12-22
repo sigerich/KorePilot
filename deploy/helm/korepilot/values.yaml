@@ -37,7 +37,8 @@ loginAccount:
   clusterRole: ""
   # Namespace holding the VMs (the console manages VMs, disks, snapshots there; it must exist).
   vmNamespace: korepilot-vms
-  # The Kubernetes side (Deployments, StatefulSets, DaemonSets, Jobs, CronJobs, Pods), in every namespace.
+  # The Kubernetes side (Deployments, StatefulSets, DaemonSets, Jobs, CronJobs, Pods; Services and Gateways),
+  # in every namespace.
   # Ignored when clusterRole is set.
   workloads:
     view: true           # read them, and list the namespaces
