@@ -98,7 +98,6 @@ const matches = (sel: Record<string, string> | undefined, labels: Record<string,
 const vmLabels = (vm: VM) => vm.spec?.template?.metadata?.labels as Record<string, string> | undefined;
 
 const vmHref = (n: string) => `#/vm/${encodeURIComponent(n)}`;
-const v4 = (ips: string[]) => ips.filter((ip) => !ip.includes(':'));
 
 /** Three columns: services → VMs → networks. Plain SVG, sized to the content. */
 function Topology({ vms, ifaces, nets, svcs }: { vms: VM[]; ifaces: Iface[]; nets: string[]; svcs: Service[] }) {
@@ -127,13 +126,7 @@ function Topology({ vms, ifaces, nets, svcs }: { vms: VM[]; ifaces: Iface[]; net
       )}
       {ifaces.map((f) => {
         const y1 = vmY.get(f.vm.metadata.name)! + BOX_H / 2, y2 = (netY.get(f.network) ?? 0) + BOX_H / 2;
-        const ip = v4(f.ips)[0] ?? f.ips[0];
-        return (
-          <g key={`${f.vm.metadata.name}>${f.name}`}>
-            <path className={`topo-edge ${f.link === 'down' ? 'down' : ''}`} d={curve(col.vm + BW, y1, col.net, y2)} />
-            {ip && <text className="topo-ip" x={col.vm + BW + 10} y={y1 - 6}>{ip}</text>}
-          </g>
-        );
+        return <path key={`${f.vm.metadata.name}>${f.name}`} className={`topo-edge ${f.link === 'down' ? 'down' : ''}`} d={curve(col.vm + BW, y1, col.net, y2)} />;
       })}
 
       {svcs.map((s, i) => (
