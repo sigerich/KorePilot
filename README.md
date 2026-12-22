@@ -321,6 +321,8 @@ storage:
     secret: { name: s3-credentials, namespace: kosmos-vms }   # the one CDI already uses, for instance
 ```
 
+The same as a values file to add with `-f`: [examples/s3-rustfs.values.yaml](deploy/helm/korepilot/examples/s3-rustfs.values.yaml).
+
 The keys are not copied: the chart lets KorePilot's own ServiceAccount `get` that one Secret, and KorePilot reads
 it again every few minutes, so rotated keys are picked up without a restart. The key names are found on their
 own (`accessKeyId` / `secretKey` as CDI uses them, `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`,

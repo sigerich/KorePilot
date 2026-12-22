@@ -1,0 +1,22 @@
+# Image and artifact stores in an S3 bucket (here RustFS) instead of PVCs.
+#   helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot -n korepilot \
+#     -f my.values.yaml -f s3-rustfs.values.yaml
+# Images go to s3://korepilot/images/, artifacts to s3://korepilot/artifacts/ (bucket created if missing).
+# The keys stay in the S3 server's own Secret: KorePilot's ServiceAccount gets `get` on that one Secret
+# (no copy), and re-reads it every few minutes. Moving existing images: README, "S3 storage".
+imageStore:
+  enabled: true
+artifactStore:
+  enabled: true
+storage:
+  s3:
+    enabled: true
+    endpoint: http://rustfs.rustfs.svc:9000
+    bucket: korepilot
+    secret:
+      name: s3-credentials
+      namespace: rustfs
+      # key names found on their own (accessKeyId / secretKey, AWS_*, RUSTFS_ACCESS_KEY / RUSTFS_SECRET_KEY…);
+      # set them if yours differ:
+      # accessKeyKey: RUSTFS_ACCESS_KEY
+      # secretKeyKey: RUSTFS_SECRET_KEY
