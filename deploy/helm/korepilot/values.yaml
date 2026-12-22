@@ -157,7 +157,7 @@ resources:
     cpu: 20m
     memory: 32Mi
   limits:
-    memory: 128Mi
+    memory: 256Mi   # several large uploads at once (each holds ~24 MiB of buffers); Go's soft limit is 85% of it
 
 podAnnotations: {}
 nodeSelector: {}
