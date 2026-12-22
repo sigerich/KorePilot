@@ -27,7 +27,7 @@
 // With an image store (on by default outside a cluster, -images-dir), uploaded disk images are served for CDI importers at /images/{name}, on
 // -images-listen (its own port, kept off the UI port) or else on the UI port.
 // With an artifact store (likewise, -artifacts-dir), its files are served to anyone at /artifacts/{path}, on
-// -artifacts-listen (its own port, the one to expose outside the cluster) or else on the UI port.
+// the UI port (the UI's own address, inside and outside the cluster) or on -artifacts-listen if set.
 package main
 
 import (
@@ -128,8 +128,8 @@ func main() {
 	vmNS := flag.String("vm-namespace", env("KOREPILOT_VM_NAMESPACE", "korepilot-vms"), "namespace holding the VMs (the UI manages VMs, disks and snapshots there)")
 	artifactsDir := flag.String("artifacts-dir", env("KOREPILOT_ARTIFACTS_DIR", defaultArtifactsDir(inCluster)),
 		"keep artifacts here and serve them to anyone (\"off\": no artifact store; default outside a cluster: ~/.local/share/korepilot/artifacts)")
-	artifactsListen := flag.String("artifacts-listen", env("KOREPILOT_ARTIFACTS_LISTEN", ""), "address serving /artifacts/ publicly (empty: the UI address)")
-	artifactsURL := flag.String("artifacts-url", env("KOREPILOT_ARTIFACTS_URL", ""), "how clients reach /artifacts/, shown in the UI, e.g. https://files.example.com/artifacts/")
+	artifactsListen := flag.String("artifacts-listen", env("KOREPILOT_ARTIFACTS_LISTEN", ""), "a port of its own for /artifacts/ (empty: the UI address, the usual)")
+	artifactsURL := flag.String("artifacts-url", env("KOREPILOT_ARTIFACTS_URL", ""), "how clients in the cluster reach /artifacts/, shown in the UI, e.g. http://korepilot.korepilot.svc/artifacts/")
 	artifactsMax := flag.String("artifacts-max-size", env("KOREPILOT_ARTIFACTS_MAX_SIZE", ""), "largest artifact upload accepted, e.g. 10Gi (empty: no limit)")
 	imagesMax := flag.String("images-max-size", env("KOREPILOT_IMAGES_MAX_SIZE", ""), "largest upload accepted, e.g. 50Gi (empty: no limit)")
 	acctNS := flag.String("accounts-namespace", env("KOREPILOT_ACCOUNTS_NAMESPACE", ""), "token mode: namespace of the accounts users sign in to with a password")

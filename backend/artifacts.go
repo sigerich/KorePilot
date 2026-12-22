@@ -14,9 +14,11 @@
 // manages artifacts is set with ordinary (Cluster)Roles. Scripts send their token as
 // "Authorization: Bearer <token>" instead of the cookie.
 //
-// The file server has no authentication at all: it is public by design. It listens on its own port
-// (-artifacts-listen, :8082 in the Helm chart, with a Service of its own), never the UI or image port.
-// Files are never rendered by a browser: no HTML or script content types, nosniff, a sandbox CSP.
+// The file server has no authentication at all: it is public by design. By default it is on the UI port,
+// so the files share the UI's address: KorePilot's Service in the cluster, the UI host through Envoy.
+// -artifacts-listen puts it on a port of its own instead (never the image port). Files are never rendered
+// by a browser, which matters on the UI's origin: no HTML or script content types, nosniff, a sandbox CSP
+// (the session cookie is HttpOnly and SameSite=Strict besides).
 package main
 
 import (

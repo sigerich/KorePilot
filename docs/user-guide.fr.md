@@ -265,8 +265,10 @@ configuration. Contrairement aux images, ils sont rangés dans des dossiers.
   **Nouveau dossier** en ouvre un vide ; il est créé avec le premier fichier que vous y envoyez.
 - Un nom qui existe est ignoré, sauf si vous cochez **Remplacer**. Les clients ne reçoivent jamais un fichier à
   moitié envoyé : il n'apparaît qu'une fois complet.
-- **Copier** donne l'adresse de téléchargement : d'un fichier, ou d'un dossier, dont l'adresse affiche une liste
-  simple (pratique pour `wget -r` ou un navigateur). Les téléchargements peuvent reprendre (HTTP Range).
+- Chaque ligne a deux adresses à copier, pour le même fichier : **Dans le cluster**
+  (`http://korepilot.<namespace>.svc/artifacts/…`, pour les pods et les VM du cluster) et **Externe** (l'adresse
+  de cette page suivie de `/artifacts/…`). L'adresse d'un dossier affiche une liste simple (pratique pour
+  `wget -r` ou un navigateur). Les téléchargements se font sans connexion et peuvent reprendre (HTTP Range).
 - **Supprimer** retire un fichier, ou un dossier et tout son contenu. Un dossier disparaît dès qu'il est vide.
 - **Depuis un script** montre la commande `curl` qui envoie ou remplace un fichier avec un jeton Kubernetes, pour
   mettre à jour une base antivirus chaque nuit par exemple :
@@ -277,8 +279,8 @@ configuration. Contrairement aux images, ils sont rangés dans des dossiers.
 
 Les fichiers ne sont jamais affichés comme des pages web (un `.html` envoyé se télécharge comme un fichier).
 Envoyer et supprimer demandent le droit de gérer les artefacts, qu'ont les administrateurs ; les utilisateurs
-d'un tenant peuvent seulement consulter. Si la page indique que le dépôt d'artefacts est désactivé, ou si
-l'adresse affichée est interne au cluster, demandez à votre administrateur.
+d'un tenant peuvent seulement consulter. Si la page indique que le dépôt d'artefacts est désactivé,
+demandez à votre administrateur.
 
 <a id="sizes"></a>
 ## Tailles et profils

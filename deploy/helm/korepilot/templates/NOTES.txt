@@ -54,12 +54,9 @@ Keep that port internal: route Envoy / the ingress to port {{ .Values.service.po
 {{- end }}
 {{- if .Values.artifactStore.enabled }}
 
-Artifact store: files on the Artifacts page are served to ANYONE who reaches
-   {{ include "korepilot.artifactsUrl" . }}<path>
-through the Service {{ include "korepilot.fullname" . }}-artifacts ({{ .Values.artifactStore.service.type }}).
-{{- if not .Values.artifactStore.publicUrl }}
-That is an in-cluster address: expose the Service (or route a proxy to it) and set artifactStore.publicUrl.
-{{- end }}
+Artifact store: files on the Artifacts page are served to ANYONE, without sign-in, at
+   {{ include "korepilot.artifactsUrl" . }}<path>       (in the cluster)
+   https://<the UI's host>/artifacts/<path>     (through Envoy / the ingress, with the UI)
 Scripts upload with a token: curl -T file -H "Authorization: Bearer $TOKEN" https://<KorePilot>/api/artifacts/<path>
 {{- end }}
 {{- if and .Values.ingress.enabled (not .Values.ingress.tls) }}

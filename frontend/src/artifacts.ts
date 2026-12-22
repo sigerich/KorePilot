@@ -15,7 +15,10 @@ export const safePart = (name: string) => name.replace(/[^A-Za-z0-9._-]+/g, '-')
 
 export const join = (...parts: string[]) => parts.filter(Boolean).join('/');
 const enc = (p: string) => p.split('/').map(encodeURIComponent).join('/');
+/** In the cluster: the KorePilot Service's address (the backend's baseUrl). */
 export const artifactUrl = (store: ArtifactStore | undefined, p: string) => (store?.baseUrl ?? '') + enc(p);
+/** Outside: the address this page is served from (through Envoy), same paths. */
+export const externalUrl = (p: string) => `${location.origin}/artifacts/${enc(p)}`;
 export const folderHref = (p: string) => `#/artifacts${p ? `/${enc(p)}` : ''}`;
 
 async function fail(r: Response): Promise<never> {

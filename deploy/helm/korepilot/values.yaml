@@ -110,23 +110,14 @@ imageStore:
     existingClaim: ""    # use this PVC instead of creating one
 
 # Artifact store: files KorePilot serves to anyone over plain HTTP (antivirus databases, CVE feeds,
-# installers…), managed on the Artifacts page or with curl. Public by design: on its own port and Service,
-# never the UI or image port. Managing it takes create / delete on artifacts.korepilot.io, which
-# administrators and the login account get (not tenant users).
+# installers…), managed on the Artifacts page or with curl. Served on the UI's own address, under
+# /artifacts/: http://<release>.<namespace>.svc/artifacts/<path> in the cluster, and through Envoy (or the
+# ingress) at https://<UI host>/artifacts/<path>, with no route of its own. Downloads need no sign-in.
+# Managing it takes create / delete on artifacts.korepilot.io, which administrators and the login account
+# get (not tenant users).
 artifactStore:
   enabled: false
-  port: 8082
-  # The address clients download from, shown in the UI, e.g. https://files.example.com/artifacts/
-  # (route it to the artifacts Service). Empty: the in-cluster address of that Service.
-  publicUrl: ""
   maxUploadSize: ""      # e.g. 10Gi; empty = no limit
-  # The Service <release>-artifacts, port 80 -> the artifacts port. LoadBalancer or NodePort to reach
-  # it from outside directly, or keep ClusterIP and route an Envoy / Gateway / Ingress to it.
-  service:
-    type: ClusterIP
-    port: 80
-    nodePort: null       # with type NodePort
-    annotations: {}      # e.g. for a cloud load balancer
   persistence:
     size: 10Gi
     storageClass: ""     # empty = cluster default

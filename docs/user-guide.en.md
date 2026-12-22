@@ -248,8 +248,10 @@ images, they live in folders.
   opens an empty one; it's created with the first file you upload into it.
 - A name that exists is skipped unless you tick **Replace**. Clients never get a half-uploaded file: it appears
   once complete.
-- **Copy** gives the address clients download from: a file, or a folder, whose address shows a plain listing
-  (handy for `wget -r` or a browser). Downloads support resuming (HTTP Range).
+- Each row has two addresses to copy, for the same file: **In cluster** (`http://korepilot.<namespace>.svc/artifacts/…`,
+  for pods and VMs in the cluster) and **External** (this page's own address followed by `/artifacts/…`). A
+  folder's address shows a plain listing (handy for `wget -r` or a browser). Downloads need no sign-in and can
+  resume (HTTP Range).
 - **Delete** removes a file, or a folder and everything in it. A folder disappears once it's empty.
 - **From a script** shows the `curl` command that uploads or replaces a file with a Kubernetes token, to refresh
   an antivirus database every night, for instance:
@@ -260,7 +262,7 @@ images, they live in folders.
 
 Files are never shown as web pages (an uploaded `.html` downloads as a file). Uploading and deleting need the
 right to manage artifacts, which administrators have; tenant users can only look. If the page says the artifact
-store is off, or the address shown is an in-cluster one, ask your administrator.
+store is off, ask your administrator.
 
 <a id="sizes"></a>
 ## Sizes & profiles

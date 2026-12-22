@@ -13,7 +13,7 @@ browser ──/api/contexts, /api/login──► Go backend ── kubeconfig mo
         ──/k8s/{ctx}/apis/...────────► reverse proxy ──(kubeconfig credentials, or the user's token)──► kube-apiserver
         ──ws /k8s/{ctx}/.../vnc──────►   (upgrade passthrough)                                       └► virt-api (VNC, serial)
         ──/api/images────────────────► image store (PVC) ◄──:8081 /images/{name}── CDI importer pods
-        ──/api/artifacts─────────────► artifact store (PVC) ◄──:8082 /artifacts/{path}── anyone (public Service)
+        ──/api/artifacts─────────────► artifact store (PVC) ◄──/artifacts/{path} (same address)── anyone
 ```
 
 English and French UI, light and dark themes (switches at the bottom of the sidebar).
@@ -108,7 +108,7 @@ permissions of its own (unless [password sign-in](#password-sign-in) is on); it 
 the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.25      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.26      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -121,7 +121,7 @@ Outside a cluster the same mode runs with `./korepilot -mode token -api-server h
 The chart is also published as an OCI artifact, so a cluster can be installed without this repository:
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.25 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.26 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -151,9 +151,7 @@ Chart values (`deploy/helm/korepilot/values.yaml`):
 | `imageStore.persistence.size` | `100Gi` | PVC for uploaded images (kept on `helm uninstall`); `existingClaim` to reuse one |
 | `imageStore.maxUploadSize` | `""` | e.g. `50Gi`; empty = no limit |
 | `imageStore.port` | `8081` | where importer pods download images; internal only |
-| `artifactStore.enabled` | `false` | the Artifacts page: files served to anyone over HTTP, its PVC, port and Service (see [Artifact store](#artifact-store)) |
-| `artifactStore.publicUrl` | `""` | the address clients download from, shown in the UI; empty = the in-cluster Service |
-| `artifactStore.service.type` / `port` | `ClusterIP` / `80` | the `<release>-artifacts` Service; `LoadBalancer` or `NodePort` to reach it directly |
+| `artifactStore.enabled` | `false` | the Artifacts page: files served to anyone at `/artifacts/` on the UI's address, and their PVC (see [Artifact store](#artifact-store)) |
 | `artifactStore.persistence.size` | `10Gi` | PVC for artifacts (kept on `helm uninstall`); `existingClaim` to reuse one |
 | `artifactStore.maxUploadSize` | `""` | e.g. `10Gi`; empty = no limit |
 | `secureCookie` | `true` | always mark the session cookie `Secure` (TLS ends at a proxy in front) |
@@ -273,16 +271,19 @@ user's token).
 
 ### Artifact store
 
-The Artifacts page keeps files in folders and serves them to anyone, over plain HTTP, at
-`<publicUrl>/<folder>/<file>` (default `http://korepilot-artifacts.<namespace>.svc/artifacts/`): antivirus
-databases, CVE feeds, installers. A folder's address returns a plain HTML listing; files support Range, HEAD and
+The Artifacts page keeps files in folders and serves them to anyone, without sign-in, under `/artifacts/` on the
+UI's own address: antivirus databases, CVE feeds, installers.
+
+- in the cluster: `http://korepilot.<namespace>.svc/artifacts/<folder>/<file>` (the KorePilot Service, port 80);
+- outside, through Envoy: `https://<UI host>/artifacts/<folder>/<file>`. Envoy already routes every path of the
+  UI host to KorePilot, so it needs no route of its own.
+ A folder's address returns a plain HTML listing; files support Range, HEAD and
 `If-Modified-Since`, and are written to a temp file and renamed when complete. They are never served as HTML or
 script (`application/octet-stream` for those, `nosniff`, a `sandbox` CSP).
 
-The artifacts are on their own port (8082) behind their own Service, `<release>-artifacts`: expose that one
-(`artifactStore.service.type: LoadBalancer`, a NodePort, or an Envoy / Gateway route to it) without exposing the
-UI or the image port, and set `artifactStore.publicUrl` to the address clients use. The public port serves
-`GET` / `HEAD` only; uploads go through the UI's `/api/artifacts`.
+`/artifacts/` serves `GET` / `HEAD` only; uploads go through `/api/artifacts`. Serving them on the UI's origin
+is safe because no artifact is ever rendered by a browser, and the session cookie is `HttpOnly` and
+`SameSite=Strict`.
 
 Listing needs a valid token; uploading and deleting need `create` / `delete` on `artifacts.korepilot.io`. That API
 doesn't exist: RBAC grants it all the same, and KorePilot asks with a `SelfSubjectAccessReview` with the user's
@@ -296,7 +297,8 @@ curl -f -X DELETE -H "Authorization: Bearer $TOKEN" "https://korepilot.example.c
 ```
 
 Outside a cluster the store is on by default in `~/.local/share/korepilot/artifacts` (`-artifacts-dir`,
-`-artifacts-listen`, `-artifacts-url`, `-artifacts-max-size`; `-artifacts-dir off` to disable).
+`-artifacts-url`, `-artifacts-max-size`, and `-artifacts-listen` for a port of its own; `-artifacts-dir off` to
+disable).
 
 ## Code map
 
@@ -339,8 +341,8 @@ Outside a cluster the store is on by default in `~/.local/share/korepilot/artifa
   and on its Network page.
 - **Image port 8081 is unauthenticated** by design (the CDI importer can't sign in). It is only on the in-cluster
   Service; anything in the cluster that can reach it can download the images.
-- **Artifact port 8082 is public** by design: anyone who reaches the `<release>-artifacts` Service downloads every
-  artifact. Don't put anything private there.
+- **Artifacts are public** by design: anyone who reaches KorePilot (in the cluster, or the UI host through Envoy)
+  downloads every artifact, signed in or not. Don't put anything private there.
 - **Uploads** go in one request: the page has to stay open until it finishes, and an interrupted upload starts
   over.
 - **Source types**: the forms offer S3, HTTP and existing DataVolume. Registry and blank disks are still in the

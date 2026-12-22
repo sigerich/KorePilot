@@ -4,7 +4,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import {
-  Artifact, artifactsKey, artifactUrl, deleteArtifact, folderHref, join, MAX_DEPTH, PART_RE, safePart, Upload, uploadArtifact, useArtifacts, validPath,
+  Artifact, artifactsKey, artifactUrl, deleteArtifact, externalUrl, folderHref, join, MAX_DEPTH, PART_RE, safePart, Upload, uploadArtifact, useArtifacts, validPath,
 } from './artifacts';
 import { t } from './i18n';
 import { IconChevron, IconFile, IconFolder, IconPlus, IconSearch, IconTrash, IconUpload, IconX } from './Icons';
@@ -112,9 +112,10 @@ export function ArtifactsView({ ctx, dir: asked }: { ctx: string; dir?: string }
     }
   };
 
-  // The address shown is the one clients use; an in-cluster one means nothing outside reaches it yet.
+  // Two addresses for the same files: the KorePilot Service inside the cluster, this page's host outside.
   const base = store.data?.baseUrl ?? '';
-  const internal = /^https?:\/\/(localhost|127\.|\[::1\]|[^/]+\.svc[:/])/.test(base);
+  const twoUrls = !!base && !base.startsWith(`${location.origin}/`);
+  const slash = (folder: boolean) => (folder ? '/' : '');
   const uiBase = `${location.origin}/api/artifacts/`;
   const curl = `curl -fT daily.cvd -H "Authorization: Bearer $TOKEN" "${uiBase}${join(dir, 'daily.cvd')}?overwrite=1"`;
   const pendingOk = pending?.files.every((f) => PART_RE.test(f.name));
@@ -164,11 +165,6 @@ export function ArtifactsView({ ctx, dir: asked }: { ctx: string; dir?: string }
         <div className="errbar">
           <span>{err}</span>
           <button className="icon-btn" onClick={() => setErr(undefined)} aria-label={t('Dismiss')}><IconX /></button>
-        </div>
-      )}
-      {store.data?.enabled && internal && (
-        <div className="notice">
-          {t('Clients download from {url}, an address only reachable from inside the cluster (or this machine). To serve outside, expose the artifacts Service (artifactStore.service in the Helm chart) and set artifactStore.publicUrl to the address clients use.', { url: base })}
         </div>
       )}
       {script && (
@@ -240,7 +236,8 @@ export function ArtifactsView({ ctx, dir: asked }: { ctx: string; dir?: string }
                   <td className="col-num">{e.files ? fmtBytes(e.size) : <span className="muted">—</span>}</td>
                   <td className="hide-sm muted">{e.modified ? age(e.modified) : '—'}</td>
                   <td className="col-actions">
-                    <CopyButton text={artifactUrl(store.data, e.path) + (e.folder ? '/' : '')} />
+                    {twoUrls && <CopyButton label={t('In cluster')} title={artifactUrl(store.data, e.path) + slash(e.folder)} text={artifactUrl(store.data, e.path) + slash(e.folder)} />}
+                    <CopyButton label={twoUrls ? t('External') : undefined} title={externalUrl(e.path) + slash(e.folder)} text={externalUrl(e.path) + slash(e.folder)} />
                     <button
                       className="icon-btn danger"
                       title={canDelete === false ? denied : t('Delete')}
@@ -260,7 +257,12 @@ export function ArtifactsView({ ctx, dir: asked }: { ctx: string; dir?: string }
       <div className="browser-foot">
         {t(inDir.length === 1 ? '{n} file' : '{n} files', { n: inDir.length })}
         {inDir.length > 0 && ` · ${fmtBytes(inDir.reduce((a, f) => a + f.size, 0))}`}
-        {base && <span className="muted"> · {t('served to anyone at')} <span className="mono">{artifactUrl(store.data, dir) + (dir ? '/' : '')}</span></span>}
+        {store.data?.enabled && (
+          <span className="muted">
+            {' · '}{t('served to anyone at')} <span className="mono">{externalUrl(dir) + slash(!!dir)}</span>
+            {twoUrls && <>{' · '}{t('in the cluster')} <span className="mono">{artifactUrl(store.data, dir) + slash(!!dir)}</span></>}
+          </span>
+        )}
       </div>
 
       {pending && (

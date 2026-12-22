@@ -54,7 +54,7 @@ export function Usage({ used, total, fmt = fmtBytes }: { used?: number; total?: 
 }
 
 /** Copies text to the clipboard. navigator.clipboard needs https or localhost; plain http falls back to execCommand. */
-export function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text, label, title }: { text: string; label?: string; title?: string }) {
   const [state, setState] = useState<'idle' | 'ok' | 'fail'>('idle');
   const copy = async () => {
     let ok = false;
@@ -75,8 +75,8 @@ export function CopyButton({ text }: { text: string }) {
     setTimeout(() => setState('idle'), 1500);
   };
   return (
-    <button className="btn btn-sm" onClick={copy}>
-      {state === 'ok' ? t('Copied') : state === 'fail' ? t('Copy failed') : t('Copy')}
+    <button className="btn btn-sm" onClick={copy} title={title}>
+      {state === 'ok' ? t('Copied') : state === 'fail' ? t('Copy failed') : label ?? t('Copy')}
     </button>
   );
 }

@@ -12,28 +12,6 @@ spec:
     # Internal: CDI importer pods download uploaded images here. Not for Envoy / the ingress.
     - { name: images, port: {{ .Values.imageStore.port }}, targetPort: images }
     {{- end }}
-{{- if .Values.artifactStore.enabled }}
----
-# Public: anyone who reaches it downloads the artifacts. The one to expose outside the cluster.
-apiVersion: v1
-kind: Service
-metadata:
-  name: {{ include "korepilot.fullname" . }}-artifacts
-  labels: {{- include "korepilot.labels" . | nindent 4 }}
-  {{- with .Values.artifactStore.service.annotations }}
-  annotations: {{- toYaml . | nindent 4 }}
-  {{- end }}
-spec:
-  type: {{ .Values.artifactStore.service.type }}
-  selector: {{- include "korepilot.selector" . | nindent 4 }}
-  ports:
-    - name: http
-      port: {{ .Values.artifactStore.service.port }}
-      targetPort: artifacts
-      {{- if and (eq .Values.artifactStore.service.type "NodePort") .Values.artifactStore.service.nodePort }}
-      nodePort: {{ .Values.artifactStore.service.nodePort }}
-      {{- end }}
-{{- end }}
 {{- if .Values.ingress.enabled }}
 ---
 apiVersion: networking.k8s.io/v1

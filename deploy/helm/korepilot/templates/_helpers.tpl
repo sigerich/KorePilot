@@ -113,11 +113,7 @@ kubectl create token {{ .Values.loginAccount.name }} -n {{ .Release.Namespace }}
 {{- end -}}
 
 
-{{/* Where artifact clients download from: artifactStore.publicUrl, else the artifacts Service in the cluster. */}}
+{{/* Where artifacts are downloaded from inside the cluster: KorePilot's own Service (outside: the UI host). */}}
 {{- define "korepilot.artifactsUrl" -}}
-{{- if .Values.artifactStore.publicUrl -}}
-{{ .Values.artifactStore.publicUrl }}
-{{- else -}}
-http://{{ include "korepilot.fullname" . }}-artifacts.{{ .Release.Namespace }}.svc{{ if ne (int .Values.artifactStore.service.port) 80 }}:{{ .Values.artifactStore.service.port }}{{ end }}/artifacts/
-{{- end -}}
+http://{{ include "korepilot.fullname" . }}.{{ .Release.Namespace }}.svc{{ if ne (int .Values.service.port) 80 }}:{{ .Values.service.port }}{{ end }}/artifacts/
 {{- end -}}

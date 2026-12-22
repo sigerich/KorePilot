@@ -73,8 +73,8 @@ spec:
             {{- end }}
             {{- end }}
             {{- if .Values.artifactStore.enabled }}
+            # on the UI port: the Service's own address in the cluster, the UI host through Envoy
             - { name: KOREPILOT_ARTIFACTS_DIR, value: /var/lib/korepilot/artifacts }
-            - { name: KOREPILOT_ARTIFACTS_LISTEN, value: "0.0.0.0:{{ .Values.artifactStore.port }}" }
             - { name: KOREPILOT_ARTIFACTS_URL, value: {{ include "korepilot.artifactsUrl" . | quote }} }
             {{- with .Values.artifactStore.maxUploadSize }}
             - { name: KOREPILOT_ARTIFACTS_MAX_SIZE, value: {{ . | quote }} }
@@ -86,9 +86,6 @@ spec:
             - { name: http, containerPort: 8080 }
             {{- if .Values.imageStore.enabled }}
             - { name: images, containerPort: {{ .Values.imageStore.port }} }
-            {{- end }}
-            {{- if .Values.artifactStore.enabled }}
-            - { name: artifacts, containerPort: {{ .Values.artifactStore.port }} }
             {{- end }}
           readinessProbe:
             httpGet: { path: /healthz, port: http }

@@ -811,7 +811,8 @@ export const fr: Record<string, string> = {
   // ---- artifacts (Artifacts.tsx)
   'Artifacts': 'Artefacts',
   'Anyone who can reach the artifacts address can download these files.': 'Toute personne qui atteint l’adresse des artefacts peut télécharger ces fichiers.',
-  'Clients download from {url}, an address only reachable from inside the cluster (or this machine). To serve outside, expose the artifacts Service (artifactStore.service in the Helm chart) and set artifactStore.publicUrl to the address clients use.': 'Les clients téléchargent depuis {url}, une adresse joignable seulement depuis le cluster (ou cette machine). Pour servir à l’extérieur, exposez le Service des artefacts (artifactStore.service dans le chart Helm) et indiquez dans artifactStore.publicUrl l’adresse qu’utilisent les clients.',
+  'In cluster': 'Dans le cluster',
+  'in the cluster': 'dans le cluster',
   'Delete file': 'Supprimer le fichier',
   'Delete folder': 'Supprimer le dossier',
   'Delete {p} and the {n} files in it? Clients that download them get 404 from now on.': 'Supprimer {p} et les {n} fichiers qu’il contient ? Les clients qui les téléchargent recevront désormais une 404.',
