@@ -108,7 +108,7 @@ permissions of its own (unless [password sign-in](#password-sign-in) is on); it 
 the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.27      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.28      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -121,7 +121,7 @@ Outside a cluster the same mode runs with `./korepilot -mode token -api-server h
 The chart is also published as an OCI artifact, so a cluster can be installed without this repository:
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.27 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.28 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -154,6 +154,7 @@ Chart values (`deploy/helm/korepilot/values.yaml`):
 | `artifactStore.enabled` | `false` | the Artifacts page: files served to anyone at `/artifacts/` on the UI's address, and their PVC (see [Artifact store](#artifact-store)) |
 | `artifactStore.persistence.size` | `10Gi` | PVC for artifacts (kept on `helm uninstall`); `existingClaim` to reuse one |
 | `artifactStore.maxUploadSize` | `""` | e.g. `10Gi`; empty = no limit |
+| `goMemLimit` | `""` | Go's soft memory limit (`GOMEMLIMIT`); empty: 85% of `resources.limits.memory` |
 | `storage.s3.enabled` | `false` | keep both stores in an S3 bucket instead of PVCs (see [S3 storage](#s3-storage-rustfs-minio)) |
 | `storage.s3.endpoint` | `""` | S3 API, e.g. `http://rustfs.rustfs.svc:9000` |
 | `storage.s3.bucket` / `prefix` / `region` | `korepilot` / `""` / `us-east-1` | created at startup if missing |

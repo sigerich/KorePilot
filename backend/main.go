@@ -150,6 +150,7 @@ func main() {
 		return
 	}
 	flag.Parse()
+	setMemoryLimit()
 
 	s := &server{mode: *mode, vmNS: *vmNS}
 	switch *mode {

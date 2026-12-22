@@ -58,6 +58,9 @@ spec:
             - { name: KOREPILOT_LOGIN_HINT, value: {{ include "korepilot.loginHint" . | quote }} }
             - { name: KOREPILOT_SESSION_TTL, value: {{ .Values.sessionTTL | quote }} }
             - { name: KOREPILOT_SECURE_COOKIE, value: {{ .Values.secureCookie | quote }} }
+            {{- with .Values.goMemLimit }}
+            - { name: GOMEMLIMIT, value: {{ . | quote }} }
+            {{- end }}
             {{- if .Values.passwordLogin.enabled }}
             - { name: KOREPILOT_ACCOUNTS_NAMESPACE, value: {{ include "korepilot.accountsNamespace" . | quote }} }
             - { name: KOREPILOT_PASSWORD_SECRET, value: {{ printf "%s-passwords" (include "korepilot.fullname" .) | quote }} }

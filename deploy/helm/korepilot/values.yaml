@@ -148,6 +148,10 @@ storage:
 prometheus:
   namespace: monitoring
 
+# Go's soft memory limit (GOMEMLIMIT, e.g. 100MiB). Empty: 85% of resources.limits.memory, so the GC works
+# harder before the pod would be OOM-killed (several large uploads at once).
+goMemLimit: ""
+
 resources:
   requests:
     cpu: 20m
