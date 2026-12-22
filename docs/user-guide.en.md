@@ -237,6 +237,9 @@ The Images page keeps disk images inside KorePilot, ready to become VM disks wit
 Uploading and deleting need the right to create DataVolumes. If the page says the image store is off, ask your
 administrator.
 
+Your administrator decides where images and artifacts are kept: on a volume, or in an S3 bucket (RustFS,
+MinIO…). Nothing changes on these pages either way.
+
 <a id="artifacts"></a>
 ## Artifacts
 

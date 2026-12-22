@@ -1,4 +1,4 @@
-{{- if and .Values.imageStore.enabled (not .Values.imageStore.persistence.existingClaim) }}
+{{- if and .Values.imageStore.enabled (not .Values.imageStore.persistence.existingClaim) (not .Values.storage.s3.enabled) }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -15,7 +15,7 @@ spec:
     requests:
       storage: {{ .Values.imageStore.persistence.size }}
 {{- end }}
-{{- if and .Values.artifactStore.enabled (not .Values.artifactStore.persistence.existingClaim) }}
+{{- if and .Values.artifactStore.enabled (not .Values.artifactStore.persistence.existingClaim) (not .Values.storage.s3.enabled) }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

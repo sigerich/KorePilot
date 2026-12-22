@@ -124,6 +124,26 @@ artifactStore:
     accessMode: ReadWriteOnce
     existingClaim: ""    # use this PVC instead of creating one
 
+# Keep the image and artifact stores in an S3 bucket (RustFS, MinIO, Ceph RGW, AWS S3…) instead of PVCs:
+# objects images/<name> and artifacts/<path> (under prefix/ if set). One switch for both stores; each
+# still turns on and off with imageStore.enabled / artifactStore.enabled, and their persistence is unused.
+# The keys stay in an existing Secret, which KorePilot reads with its own ServiceAccount (get on that one
+# Secret, granted by the chart): reuse the S3 server's credentials Secret, no copy.
+storage:
+  s3:
+    enabled: false
+    endpoint: ""          # e.g. http://rustfs.rustfs.svc:9000
+    bucket: korepilot     # created at startup if missing
+    region: us-east-1     # most S3-compatible servers take any
+    prefix: ""            # folder in the bucket above images/ and artifacts/
+    secret:
+      name: ""            # Secret with the access key and secret key
+      namespace: ""       # empty: the release namespace
+      # Keys in it. Empty: the usual names are tried (accessKeyId / secretKey as CDI uses them,
+      # AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, RUSTFS_ACCESS_KEY / RUSTFS_SECRET_KEY, …).
+      accessKeyKey: ""
+      secretKeyKey: ""
+
 # Prometheus the Metrics cards read through the API service proxy (auto-detected in the UI).
 prometheus:
   namespace: monitoring

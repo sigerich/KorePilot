@@ -22,6 +22,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"html"
@@ -46,8 +47,8 @@ const artifactsPrefix = "/artifacts/"
 const maxArtifactDepth = 8 // folders deep, the file included
 
 type artifactStore struct {
-	dir     string
-	baseURL string // where clients download from, ending in "/"
+	b       blobs  // a directory or an S3 bucket (blobs.go)
+	baseURL string // where clients in the cluster download from, ending in "/"
 	maxSize int64  // 0 = no limit
 }
 
@@ -73,122 +74,60 @@ func cleanArtifactPath(p string) (string, bool) {
 	return strings.Join(parts, "/"), true
 }
 
-func newArtifactStore(dir, baseURL string, maxSize int64) (*artifactStore, error) {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return nil, err
-	}
-	// Uploads cut short by a restart leave their temp file behind, in any folder.
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && strings.HasPrefix(d.Name(), uploadPrefix) {
-			_ = os.Remove(p)
-		}
-		return nil
-	})
+func newArtifactStore(b blobs, baseURL string, maxSize int64) *artifactStore {
 	if !strings.HasSuffix(baseURL, "/") {
 		baseURL += "/"
 	}
-	return &artifactStore{dir: dir, baseURL: baseURL, maxSize: maxSize}, nil
+	return &artifactStore{b: b, baseURL: baseURL, maxSize: maxSize}
 }
 
-func (st *artifactStore) abs(p string) string { return filepath.Join(st.dir, filepath.FromSlash(p)) }
-
 // list: every file, as paths relative to the store; folders are what the paths imply.
-func (st *artifactStore) list() ([]artifactInfo, error) {
-	out := []artifactInfo{}
-	err := filepath.WalkDir(st.dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+func (st *artifactStore) list(ctx context.Context) ([]artifactInfo, error) {
+	l, err := st.b.list(ctx, "")
+	out := make([]artifactInfo, 0, len(l))
+	for _, f := range l {
+		if _, ok := cleanArtifactPath(f.Key); ok {
+			out = append(out, artifactInfo{f.Key, f.Size, f.Modified})
 		}
-		rel, _ := filepath.Rel(st.dir, p)
-		if rel == "." {
-			return nil
-		}
-		if _, ok := cleanArtifactPath(filepath.ToSlash(rel)); !ok {
-			if d.IsDir() {
-				return fs.SkipDir // nothing we'd serve lies below
-			}
-			return nil
-		}
-		if d.Type().IsRegular() {
-			if fi, err := d.Info(); err == nil {
-				out = append(out, artifactInfo{filepath.ToSlash(rel), fi.Size(), fi.ModTime().UTC()})
-			}
-		}
-		return nil
-	})
-	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	}
 	return out, err
 }
 
-// save streams body to a temp file next to the target and renames it into place: a client never
-// downloads a half-uploaded file.
-func (st *artifactStore) save(p string, body io.Reader, overwrite bool) (int64, error) {
-	dst := st.abs(p)
-	if fi, err := os.Stat(dst); err == nil {
-		if fi.IsDir() {
-			return 0, errIsFolder
-		}
-		if !overwrite {
-			return 0, fs.ErrExist
+// save: a client never downloads a half-uploaded file (temp file + rename, or a multipart upload).
+func (st *artifactStore) save(ctx context.Context, p string, body io.Reader, size int64, overwrite bool) (int64, error) {
+	// a file can't also be a folder: "a/b" when "a" is a file (S3 would take both)
+	parts := strings.Split(p, "/")
+	for i := 1; i < len(parts); i++ {
+		if _, err := st.b.stat(ctx, strings.Join(parts[:i], "/")); err == nil {
+			return 0, errParentIsFile
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
-		return 0, err // e.g. a file already has the name of a folder in the path
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(dst), uploadPrefix+"*")
-	if err != nil {
-		return 0, err
-	}
-	n, err := io.Copy(tmp, body)
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Chmod(tmp.Name(), 0o640)
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), dst)
-	}
-	if err != nil {
-		_ = os.Remove(tmp.Name())
-		return 0, err
-	}
-	return n, nil
+	return st.b.put(ctx, p, body, size, overwrite)
 }
 
 var errIsFolder = errors.New("a folder has that name")
 var errNotEmpty = errors.New("the folder is not empty")
+var errParentIsFile = errors.New("a file has the name of a folder in that path")
 
-// remove deletes a file, or a folder (with all it holds only when recursive), then the folders it leaves
-// empty: folders exist only as long as they hold something.
-func (st *artifactStore) remove(p string, recursive bool) error {
-	dst := st.abs(p)
-	fi, err := os.Stat(dst)
-	if err != nil {
+// remove deletes a file, or a folder (with all it holds only when recursive). Folders exist only as long
+// as they hold something.
+func (st *artifactStore) remove(ctx context.Context, p string, recursive bool) error {
+	if _, err := st.b.stat(ctx, p); err == nil {
+		return st.b.remove(ctx, p)
+	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	folder, err := isFolder(ctx, st.b, p)
 	switch {
-	case !fi.IsDir():
-		err = os.Remove(dst)
-	case recursive:
-		err = os.RemoveAll(dst)
-	default:
-		if err = os.Remove(dst); err != nil {
-			err = errNotEmpty
-		}
-	}
-	if err != nil {
+	case err != nil:
 		return err
+	case !folder:
+		return fs.ErrNotExist
+	case !recursive:
+		return errNotEmpty
 	}
-	for d := filepath.Dir(dst); d != st.dir && strings.HasPrefix(d, st.dir); d = filepath.Dir(d) {
-		if os.Remove(d) != nil {
-			break // not empty
-		}
-	}
-	return nil
+	_, err = st.b.removePrefix(ctx, p+"/")
+	return err
 }
 
 /* ---------------- HTTP: management API (UI port) ---------------- */
@@ -212,7 +151,7 @@ func (s *server) artifactsAPI(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "GET only", http.StatusMethodNotAllowed)
 			return
 		}
-		list, err := s.artifacts.list()
+		list, err := s.artifacts.list(r.Context())
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
 			return
@@ -235,7 +174,7 @@ func (s *server) artifactsAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodDelete {
-		s.deleteArtifact(w, p, r.URL.Query().Get("recursive") == "1")
+		s.deleteArtifact(w, r, p, r.URL.Query().Get("recursive") == "1")
 		return
 	}
 	s.uploadArtifact(w, r, p)
@@ -250,17 +189,19 @@ func (s *server) uploadArtifact(w http.ResponseWriter, r *http.Request, p string
 		r.Body = http.MaxBytesReader(w, r.Body, s.artifacts.maxSize)
 	}
 	start := time.Now()
-	n, err := s.artifacts.save(p, r.Body, r.URL.Query().Get("overwrite") == "1")
+	n, err := s.artifacts.save(r.Context(), p, r.Body, r.ContentLength, r.URL.Query().Get("overwrite") == "1")
 	switch {
 	case errors.Is(err, fs.ErrExist):
 		writeJSON(w, http.StatusConflict, map[string]string{"message": p + " already exists (add ?overwrite=1 to replace it)"})
 	case errors.Is(err, errIsFolder):
 		writeJSON(w, http.StatusConflict, map[string]string{"message": p + " is a folder"})
+	case errors.Is(err, errParentIsFile):
+		writeJSON(w, http.StatusConflict, map[string]string{"message": p + ": " + err.Error()})
 	case err != nil:
 		log.Printf("artifact upload %s: %v", p, err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "upload failed: " + err.Error()})
 	case r.ContentLength >= 0 && n != r.ContentLength:
-		_ = s.artifacts.remove(p, false)
+		_ = s.artifacts.remove(r.Context(), p, false)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "upload incomplete"})
 	default:
 		log.Printf("artifact upload %s: %d bytes in %s", p, n, time.Since(start).Round(time.Second))
@@ -268,8 +209,8 @@ func (s *server) uploadArtifact(w http.ResponseWriter, r *http.Request, p string
 	}
 }
 
-func (s *server) deleteArtifact(w http.ResponseWriter, p string, recursive bool) {
-	if err := s.artifacts.remove(p, recursive); err != nil {
+func (s *server) deleteArtifact(w http.ResponseWriter, r *http.Request, p string, recursive bool) {
+	if err := s.artifacts.remove(r.Context(), p, recursive); err != nil {
 		code := http.StatusInternalServerError
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
@@ -310,7 +251,7 @@ func (s *server) mayManageArtifacts(w http.ResponseWriter, r *http.Request, toke
 	return true
 }
 
-/* ---------------- HTTP: public file server (artifacts port) ---------------- */
+/* ---------------- HTTP: public file server (/artifacts/) ---------------- */
 
 // safeType: the type from the extension, unless a browser would render or run it.
 func safeType(name string) string {
@@ -341,47 +282,81 @@ func (st *artifactStore) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	f, err := os.Open(st.abs(p))
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	if fi.IsDir() {
-		if !strings.HasSuffix(r.URL.Path, "/") { // relative links in the listing need the slash
-			http.Redirect(w, r, r.URL.Path+"/", http.StatusMovedPermanently)
+	ctx := r.Context()
+	if p != "" {
+		if f, info, err := st.b.open(ctx, p); err == nil {
+			defer f.Close()
+			if strings.HasSuffix(raw, "/") {
+				http.NotFound(w, r)
+				return
+			}
+			name := path.Base(p)
+			w.Header().Set("Content-Type", safeType(name))
+			http.ServeContent(w, r, name, info.Modified, f) // Range, HEAD, If-Modified-Since
+			return
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			log.Printf("artifact %s: %v", p, err)
+			http.Error(w, "storage unavailable", http.StatusBadGateway)
 			return
 		}
-		st.index(w, r, p, f)
+	}
+	// a folder: the root, or what some file's path implies
+	pre := ""
+	if p != "" {
+		pre = p + "/"
+	}
+	files, err := st.b.list(ctx, pre)
+	if err != nil {
+		log.Printf("artifacts %s: %v", pre, err)
+		http.Error(w, "storage unavailable", http.StatusBadGateway)
 		return
 	}
-	if !fi.Mode().IsRegular() || strings.HasSuffix(raw, "/") {
+	if p != "" && len(files) == 0 {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", safeType(fi.Name()))
-	http.ServeContent(w, r, fi.Name(), fi.ModTime(), f) // Range, HEAD, If-Modified-Since
+	if !strings.HasSuffix(r.URL.Path, "/") { // relative links in the listing need the slash
+		http.Redirect(w, r, r.URL.Path+"/", http.StatusMovedPermanently)
+		return
+	}
+	st.index(w, r, p, pre, files)
 }
 
 // index: a plain listing of a folder, for people and for mirroring tools (wget -r and the like).
-func (st *artifactStore) index(w http.ResponseWriter, r *http.Request, p string, f *os.File) {
-	ents, err := f.ReadDir(-1)
-	if err != nil {
-		http.Error(w, "cannot list", http.StatusInternalServerError)
-		return
+func (st *artifactStore) index(w http.ResponseWriter, r *http.Request, p, pre string, files []blobInfo) {
+	type entry struct {
+		name     string
+		dir      bool
+		size     int64
+		modified time.Time
+	}
+	by := map[string]*entry{}
+	for _, f := range files {
+		if _, ok := cleanArtifactPath(f.Key); !ok {
+			continue
+		}
+		rest := strings.SplitN(strings.TrimPrefix(f.Key, pre), "/", 2)
+		e := by[rest[0]]
+		if e == nil {
+			e = &entry{name: rest[0], dir: len(rest) > 1}
+			by[rest[0]] = e
+		}
+		e.size += f.Size
+		if f.Modified.After(e.modified) {
+			e.modified = f.Modified
+		}
+	}
+	ents := make([]*entry, 0, len(by))
+	for _, e := range by {
+		ents = append(ents, e)
 	}
 	sort.Slice(ents, func(i, j int) bool {
-		if ents[i].IsDir() != ents[j].IsDir() {
-			return ents[i].IsDir()
+		if ents[i].dir != ents[j].dir {
+			return ents[i].dir
 		}
-		return ents[i].Name() < ents[j].Name()
+		return ents[i].name < ents[j].name
 	})
-	title := html.EscapeString(artifactsPrefix + p)
+	title := html.EscapeString(artifactsPrefix + pre)
 	var b strings.Builder
 	fmt.Fprintf(&b, "<!doctype html><meta charset=utf-8><title>%s</title>"+
 		"<style>body{font:14px system-ui,sans-serif;margin:2em}td{padding:2px 14px 2px 0}.n{text-align:right}</style>"+
@@ -390,19 +365,12 @@ func (st *artifactStore) index(w http.ResponseWriter, r *http.Request, p string,
 		b.WriteString(`<tr><td><a href="../">../</a></td></tr>`)
 	}
 	for _, e := range ents {
-		if !imageNameRE.MatchString(e.Name()) || !(e.IsDir() || e.Type().IsRegular()) {
-			continue
-		}
-		fi, err := e.Info()
-		if err != nil {
-			continue
-		}
-		name, size := e.Name(), fmt.Sprint(fi.Size())
-		if e.IsDir() {
-			name, size = name+"/", ""
+		href, name, size := url.PathEscape(e.name), e.name, fmt.Sprint(e.size)
+		if e.dir {
+			href, name, size = href+"/", name+"/", ""
 		}
 		fmt.Fprintf(&b, `<tr><td><a href="%s">%s</a></td><td class=n>%s</td><td>%s</td></tr>`,
-			html.EscapeString(url.PathEscape(e.Name())+strings.TrimPrefix(name, e.Name())), html.EscapeString(name), size, fi.ModTime().UTC().Format(time.RFC3339))
+			html.EscapeString(href), html.EscapeString(name), size, e.modified.UTC().Format(time.RFC3339))
 	}
 	b.WriteString("</table>")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -414,7 +382,7 @@ func (st *artifactStore) index(w http.ResponseWriter, r *http.Request, p string,
 }
 
 // setupArtifacts opens the store; the public URL defaults to the address /artifacts/ is served on.
-func setupArtifacts(dir, baseURL, listen, uiListen, maxSize string) (*artifactStore, error) {
+func setupArtifacts(b blobs, baseURL, listen, uiListen, maxSize string) (*artifactStore, error) {
 	var limit int64
 	if maxSize != "" {
 		q, err := resource.ParseQuantity(maxSize)
@@ -437,7 +405,7 @@ func setupArtifacts(dir, baseURL, listen, uiListen, maxSize string) (*artifactSt
 		}
 		baseURL = "http://" + net.JoinHostPort(host, port) + artifactsPrefix
 	}
-	return newArtifactStore(dir, baseURL, limit)
+	return newArtifactStore(b, baseURL, limit), nil
 }
 
 // defaultArtifactsDir: outside a cluster, next to the image store; in a cluster the Helm chart sets

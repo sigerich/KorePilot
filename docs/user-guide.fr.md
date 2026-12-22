@@ -254,6 +254,9 @@ La page Images conserve des images disque dans KorePilot, prêtes à devenir des
 Envoyer et supprimer nécessitent le droit de créer des DataVolumes. Si la page indique que le dépôt d'images est
 désactivé, adressez-vous à votre administrateur.
 
+Votre administrateur choisit où sont conservés images et artefacts : sur un volume, ou dans un bucket S3 (RustFS,
+MinIO…). Rien ne change sur ces pages dans un cas comme dans l'autre.
+
 <a id="artifacts"></a>
 ## Artefacts
 

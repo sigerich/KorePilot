@@ -108,7 +108,7 @@ permissions of its own (unless [password sign-in](#password-sign-in) is on); it 
 the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.26      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.27      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -121,7 +121,7 @@ Outside a cluster the same mode runs with `./korepilot -mode token -api-server h
 The chart is also published as an OCI artifact, so a cluster can be installed without this repository:
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.26 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.27 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -154,6 +154,11 @@ Chart values (`deploy/helm/korepilot/values.yaml`):
 | `artifactStore.enabled` | `false` | the Artifacts page: files served to anyone at `/artifacts/` on the UI's address, and their PVC (see [Artifact store](#artifact-store)) |
 | `artifactStore.persistence.size` | `10Gi` | PVC for artifacts (kept on `helm uninstall`); `existingClaim` to reuse one |
 | `artifactStore.maxUploadSize` | `""` | e.g. `10Gi`; empty = no limit |
+| `storage.s3.enabled` | `false` | keep both stores in an S3 bucket instead of PVCs (see [S3 storage](#s3-storage-rustfs-minio)) |
+| `storage.s3.endpoint` | `""` | S3 API, e.g. `http://rustfs.rustfs.svc:9000` |
+| `storage.s3.bucket` / `prefix` / `region` | `korepilot` / `""` / `us-east-1` | created at startup if missing |
+| `storage.s3.secret.name` / `namespace` | `""` / release namespace | an existing Secret with the keys, read by KorePilot itself |
+| `storage.s3.secret.accessKeyKey` / `secretKeyKey` | `""` | its keys; empty: `accessKeyId` / `secretKey`, `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`, `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY`… |
 | `secureCookie` | `true` | always mark the session cookie `Secure` (TLS ends at a proxy in front) |
 | `sessionTTL` | `12h` | how long the browser keeps the token (the token's own expiry still applies) |
 | `ingress.enabled` / `ingress.tls` | off | alternative to Envoy; use TLS |
@@ -300,6 +305,50 @@ Outside a cluster the store is on by default in `~/.local/share/korepilot/artifa
 `-artifacts-url`, `-artifacts-max-size`, and `-artifacts-listen` for a port of its own; `-artifacts-dir off` to
 disable).
 
+### S3 storage (RustFS, MinIO…)
+
+Instead of PVCs, both stores can live in an S3 bucket (RustFS, MinIO, Ceph RGW, AWS S3): one switch moves the
+images to `images/<name>` and the artifacts to `artifacts/<path>` in it. Each store still turns on and off
+on its own (`imageStore.enabled`, `artifactStore.enabled`); their `persistence` is then unused, and the pod no
+longer needs the `Recreate` strategy.
+
+```yaml
+storage:
+  s3:
+    enabled: true
+    endpoint: http://rustfs.rustfs.svc:9000
+    bucket: korepilot
+    secret: { name: s3-credentials, namespace: kosmos-vms }   # the one CDI already uses, for instance
+```
+
+The keys are not copied: the chart lets KorePilot's own ServiceAccount `get` that one Secret, and KorePilot reads
+it again every few minutes, so rotated keys are picked up without a restart. The key names are found on their
+own (`accessKeyId` / `secretKey` as CDI uses them, `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`,
+`RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY`, `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`…), or set
+`secret.accessKeyKey` / `secretKeyKey`. The bucket is created at startup if missing.
+
+Files still go through KorePilot (the same URLs, Range and HEAD, the same permission checks): the bucket needs
+no public access. Uploads stream to the bucket in 8 MiB parts, so the pod's memory stays low whatever the size;
+a failed upload is aborted and leaves nothing behind. Objects written with any S3 tool show up on the pages
+too, so moving existing files takes the standard AWS CLI. The PVCs are kept on the upgrade (`helm.sh/resource-policy:
+keep`): mount the old one in a pod running the CLI, with the keys from a Secret in KorePilot's namespace, and sync.
+
+```bash
+kubectl -n korepilot run s3-sync --rm -i --restart=Never --image=amazon/aws-cli --overrides='{"spec": {
+  "volumes": [{"name": "old", "persistentVolumeClaim": {"claimName": "korepilot-images", "readOnly": true}}],
+  "containers": [{"name": "s3-sync", "image": "amazon/aws-cli",
+    "args": ["--endpoint-url", "http://rustfs.rustfs.svc:9000", "s3", "sync", "/old", "s3://korepilot/images/"],
+    "envFrom": [{"secretRef": {"name": "s3-sync-keys"}}],
+    "volumeMounts": [{"name": "old", "mountPath": "/old", "readOnly": true}]}]}}'
+```
+
+(`s3-sync-keys` holds `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`; delete it afterwards. The same with
+`korepilot-artifacts` and `s3://korepilot/artifacts/`. Then delete the old PVCs.)
+
+Outside a cluster: `-s3-endpoint`, `-s3-bucket`, `-s3-prefix`, `-s3-region`, and `-s3-secret namespace/name`
+(read with the kubeconfig's credentials) or else the standard AWS credentials (`AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY`, `~/.aws`).
+
 ## Code map
 
 | Path | Role |
@@ -308,6 +357,8 @@ disable).
 | `backend/accounts.go` | tenant accounts: the namespace a user sees, password sign-in (email or account, bcrypt, lockout, TokenRequest), `korepilot hash-password` |
 | `backend/images.go` | image store: list / upload / delete API and the importer file server |
 | `backend/artifacts.go` | artifact store: folders, list / upload / delete API, the public file server and its listings |
+| `backend/blobs.go` | where both stores keep their files: a directory (PVC) |
+| `backend/s3blobs.go` | … or an S3 bucket (AWS SDK), with its keys read from a Secret |
 | `frontend/src/k8s.ts` | `k8s()` fetch, `useWatchList()` = LIST + streaming WATCH into the React Query cache (410 → relist), 401 → sign-in |
 | `frontend/src/App.tsx` | shell, hash routes, sidebar, context picker (one VM namespace for now), VM table, YAML drawer, auth wrapper |
 | `frontend/src/VmDetail.tsx`, `actions.tsx`, `VmProfile.tsx` | VM page, VM actions, change profile / size |

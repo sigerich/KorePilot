@@ -117,3 +117,10 @@ kubectl create token {{ .Values.loginAccount.name }} -n {{ .Release.Namespace }}
 {{- define "korepilot.artifactsUrl" -}}
 http://{{ include "korepilot.fullname" . }}.{{ .Release.Namespace }}.svc{{ if ne (int .Values.service.port) 80 }}:{{ .Values.service.port }}{{ end }}/artifacts/
 {{- end -}}
+
+{{/*
+"true" when the pod needs its own ServiceAccount token: password sign-in, or the S3 keys Secret to read.
+*/}}
+{{- define "korepilot.ownToken" -}}
+{{- if or .Values.passwordLogin.enabled (and .Values.storage.s3.enabled (or .Values.imageStore.enabled .Values.artifactStore.enabled)) }}true{{ end }}
+{{- end }}

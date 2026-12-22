@@ -1,0 +1,30 @@
+{{- /*
+S3 storage (storage.s3.enabled): KorePilot's own ServiceAccount reads the one Secret holding the S3 keys,
+in its namespace (the S3 server's, usually), and nothing else there. It is read again every few minutes, so
+rotated keys are picked up without a restart.
+*/ -}}
+{{- if and .Values.storage.s3.enabled (or .Values.imageStore.enabled .Values.artifactStore.enabled) }}
+{{- $name := include "korepilot.fullname" . }}
+{{- $secret := required "storage.s3.secret.name: the Secret with the S3 keys" .Values.storage.s3.secret.name }}
+{{- $ns := .Values.storage.s3.secret.namespace | default .Release.Namespace }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-s3-keys
+  namespace: {{ $ns }}
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ $secret | quote }}]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-s3-keys
+  namespace: {{ $ns }}
+  labels: {{- include "korepilot.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}-s3-keys }
+subjects: [{ kind: ServiceAccount, name: {{ $name }}, namespace: {{ .Release.Namespace }} }]
+{{- end }}

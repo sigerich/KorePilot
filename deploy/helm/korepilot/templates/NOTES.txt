@@ -38,13 +38,23 @@ KorePilot is deployed in {{ .Release.Namespace }} (token mode: users sign in wit
    Each sees only their tenant's namespace.
 {{- end }}
 
-{{- if .Values.passwordLogin.enabled }}
+{{- $s3 := and .Values.storage.s3.enabled (or .Values.imageStore.enabled .Values.artifactStore.enabled) }}
+{{- if or .Values.passwordLogin.enabled $s3 }}
 
-Every action uses the signed-in user's token and RBAC. The pod's own permissions serve password sign-in only:
-read the Secret {{ include "korepilot.fullname" . }}-passwords and issue tokens of the accounts above.
+Every action uses the signed-in user's token and RBAC. The pod's own permissions serve only to
+{{- if .Values.passwordLogin.enabled }}
+   - sign in with a password: read the Secret {{ include "korepilot.fullname" . }}-passwords and issue tokens of the accounts above
+{{- end }}
+{{- if $s3 }}
+   - reach the bucket: read the Secret {{ .Values.storage.s3.secret.namespace | default .Release.Namespace }}/{{ .Values.storage.s3.secret.name }} (the S3 keys)
+{{- end }}
 {{- else }}
 
 The pod itself has no Kubernetes permissions: every action uses the signed-in token's RBAC.
+{{- end }}
+{{- if $s3 }}
+
+Storage: {{ if .Values.imageStore.enabled }}images{{ end }}{{ if and .Values.imageStore.enabled .Values.artifactStore.enabled }} and {{ end }}{{ if .Values.artifactStore.enabled }}artifacts{{ end }} in s3://{{ .Values.storage.s3.bucket }}/{{ with .Values.storage.s3.prefix }}{{ trimSuffix "/" . }}/{{ end }} at {{ .Values.storage.s3.endpoint }} (no PVC)
 {{- end }}
 {{- if .Values.imageStore.enabled }}
 

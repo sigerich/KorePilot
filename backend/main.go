@@ -131,6 +131,13 @@ func main() {
 	artifactsListen := flag.String("artifacts-listen", env("KOREPILOT_ARTIFACTS_LISTEN", ""), "a port of its own for /artifacts/ (empty: the UI address, the usual)")
 	artifactsURL := flag.String("artifacts-url", env("KOREPILOT_ARTIFACTS_URL", ""), "how clients in the cluster reach /artifacts/, shown in the UI, e.g. http://korepilot.korepilot.svc/artifacts/")
 	artifactsMax := flag.String("artifacts-max-size", env("KOREPILOT_ARTIFACTS_MAX_SIZE", ""), "largest artifact upload accepted, e.g. 10Gi (empty: no limit)")
+	s3Endpoint := flag.String("s3-endpoint", env("KOREPILOT_S3_ENDPOINT", ""), "S3 API for the image and artifact stores instead of directories, e.g. http://rustfs.storage.svc:9000")
+	s3Region := flag.String("s3-region", env("KOREPILOT_S3_REGION", "us-east-1"), "S3 region (most S3-compatible servers take any)")
+	s3Bucket := flag.String("s3-bucket", env("KOREPILOT_S3_BUCKET", ""), "bucket for the stores (images/ and artifacts/ in it); set it to use S3")
+	s3Prefix := flag.String("s3-prefix", env("KOREPILOT_S3_PREFIX", ""), "folder in the bucket above images/ and artifacts/")
+	s3AccessKeyKey := flag.String("s3-secret-access-key-key", env("KOREPILOT_S3_ACCESS_KEY_KEY", ""), "key of -s3-secret holding the access key (empty: accessKeyId, AWS_ACCESS_KEY_ID, …)")
+	s3SecretKeyKey := flag.String("s3-secret-secret-key-key", env("KOREPILOT_S3_SECRET_KEY_KEY", ""), "key of -s3-secret holding the secret key (empty: secretKey, AWS_SECRET_ACCESS_KEY, …)")
+	s3Secret := flag.String("s3-secret", env("KOREPILOT_S3_SECRET", ""), "namespace/name of a Secret with the S3 keys, read as KorePilot itself (empty: the standard AWS credentials)")
 	imagesMax := flag.String("images-max-size", env("KOREPILOT_IMAGES_MAX_SIZE", ""), "largest upload accepted, e.g. 50Gi (empty: no limit)")
 	acctNS := flag.String("accounts-namespace", env("KOREPILOT_ACCOUNTS_NAMESPACE", ""), "token mode: namespace of the accounts users sign in to with a password")
 	pwSecret := flag.String("password-secret", env("KOREPILOT_PASSWORD_SECRET", ""),
@@ -170,23 +177,56 @@ func main() {
 		log.Fatalf("unknown -mode %q (kubeconfig | token)", *mode)
 	}
 
-	if *imagesDir != "" && *imagesDir != "off" {
+	// Where the stores keep their files: a directory each, or one S3 bucket (images/ and artifacts/ in it).
+	s3c := s3Config{endpoint: *s3Endpoint, region: *s3Region, bucket: *s3Bucket, prefix: *s3Prefix, accessKeyKey: *s3AccessKeyKey, secretKeyKey: *s3SecretKeyKey}
+	var bucket *s3Client
+	if s3c.bucket != "" {
+		if ns, name, ok := strings.Cut(*s3Secret, "/"); ok {
+			s3c.secretNS, s3c.secretName = ns, name
+		} else if *s3Secret != "" {
+			log.Fatalf("-s3-secret: namespace/name (got %q)", *s3Secret)
+		}
 		var err error
-		if s.images, err = setupImages(*imagesDir, *imagesURL, *imagesListen, *listen, *imagesMax); err != nil {
-			if *imagesDir != defaultImagesDir(inCluster) {
+		if bucket, err = s.openS3(s3c, *svcToken); err != nil {
+			log.Fatalf("s3: %v", err)
+		}
+	}
+	// on: a directory is given, or the bucket is set and the store isn't "off"
+	on := func(dir string) bool { return dir != "off" && (dir != "" || bucket != nil) }
+	store := func(sub, dir string) (blobs, error) {
+		if bucket != nil {
+			return newS3Blobs(bucket.c, s3c.bucket, joinPrefix(s3c.prefix, sub)), nil
+		}
+		return newFSBlobs(dir)
+	}
+
+	if on(*imagesDir) {
+		b, err := store("images", *imagesDir)
+		if err == nil {
+			s.images, err = setupImages(b, *imagesURL, *imagesListen, *listen, *imagesMax)
+		}
+		if err != nil {
+			if bucket != nil || *imagesDir != defaultImagesDir(inCluster) {
 				log.Fatalf("image store: %v", err)
 			}
 			log.Printf("image store off: %v", err) // only the default location failed (e.g. read-only home)
+		} else {
+			log.Printf("image store in %s", b.where())
 		}
 	}
 
-	if *artifactsDir != "" && *artifactsDir != "off" {
-		var err error
-		if s.artifacts, err = setupArtifacts(*artifactsDir, *artifactsURL, *artifactsListen, *listen, *artifactsMax); err != nil {
-			if *artifactsDir != defaultArtifactsDir(inCluster) {
+	if on(*artifactsDir) {
+		b, err := store("artifacts", *artifactsDir)
+		if err == nil {
+			s.artifacts, err = setupArtifacts(b, *artifactsURL, *artifactsListen, *listen, *artifactsMax)
+		}
+		if err != nil {
+			if bucket != nil || *artifactsDir != defaultArtifactsDir(inCluster) {
 				log.Fatalf("artifact store: %v", err)
 			}
 			log.Printf("artifact store off: %v", err)
+		} else {
+			log.Printf("artifact store in %s", b.where())
 		}
 	}
 
@@ -208,7 +248,7 @@ func main() {
 			files.HandleFunc("/images/", s.images.serve)
 			files.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
 			go func() {
-				log.Printf("images: serving %s on http://%s/images/ (importers use %s)", s.images.dir, *imagesListen, s.images.baseURL)
+				log.Printf("images: serving %s on http://%s/images/ (importers use %s)", s.images.b.where(), *imagesListen, s.images.baseURL)
 				fsrv := &http.Server{Addr: *imagesListen, Handler: files, ReadHeaderTimeout: 10 * time.Second}
 				log.Fatal(fsrv.ListenAndServe())
 			}()
@@ -225,7 +265,7 @@ func main() {
 			files.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
 			files.Handle("/{$}", http.RedirectHandler(artifactsPrefix, http.StatusFound))
 			go func() {
-				log.Printf("artifacts: serving %s on http://%s%s (clients use %s)", s.artifacts.dir, *artifactsListen, artifactsPrefix, s.artifacts.baseURL)
+				log.Printf("artifacts: serving %s on http://%s%s (clients use %s)", s.artifacts.b.where(), *artifactsListen, artifactsPrefix, s.artifacts.baseURL)
 				fsrv := &http.Server{Addr: *artifactsListen, Handler: files, ReadHeaderTimeout: 10 * time.Second}
 				log.Fatal(fsrv.ListenAndServe())
 			}()

@@ -14,9 +14,9 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -25,7 +25,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 
@@ -37,7 +36,7 @@ const uploadPrefix = ".upload-"
 var imageNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$`)
 
 type imageStore struct {
-	dir     string
+	b       blobs  // a directory or an S3 bucket (blobs.go); images are its top-level files
 	baseURL string // how importer pods reach the file server, ending in "/"
 	maxSize int64  // 0 = no limit
 }
@@ -48,67 +47,22 @@ type imageInfo struct {
 	Modified time.Time `json:"modified"`
 }
 
-func newImageStore(dir, baseURL string, maxSize int64) (*imageStore, error) {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return nil, err
-	}
-	// Uploads cut short by a restart leave their temp file behind.
-	stale, _ := filepath.Glob(filepath.Join(dir, uploadPrefix+"*"))
-	for _, f := range stale {
-		_ = os.Remove(f)
-	}
+func newImageStore(b blobs, baseURL string, maxSize int64) *imageStore {
 	if !strings.HasSuffix(baseURL, "/") {
 		baseURL += "/"
 	}
-	return &imageStore{dir: dir, baseURL: baseURL, maxSize: maxSize}, nil
+	return &imageStore{b: b, baseURL: baseURL, maxSize: maxSize}
 }
 
-func (st *imageStore) list() ([]imageInfo, error) {
-	ents, err := os.ReadDir(st.dir)
-	if err != nil {
-		return nil, err
-	}
+func (st *imageStore) list(ctx context.Context) ([]imageInfo, error) {
+	l, err := st.b.list(ctx, "")
 	out := []imageInfo{}
-	for _, e := range ents {
-		if !e.Type().IsRegular() || !imageNameRE.MatchString(e.Name()) {
-			continue
-		}
-		if fi, err := e.Info(); err == nil {
-			out = append(out, imageInfo{e.Name(), fi.Size(), fi.ModTime().UTC()})
+	for _, f := range l {
+		if imageNameRE.MatchString(f.Key) { // top level only
+			out = append(out, imageInfo{f.Key, f.Size, f.Modified})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out, nil
-}
-
-// save streams body to a temp file and renames it into place, so a half-uploaded image is never served.
-func (st *imageStore) save(name string, body io.Reader, overwrite bool) (int64, error) {
-	dst := filepath.Join(st.dir, name)
-	if _, err := os.Stat(dst); err == nil && !overwrite {
-		return 0, fs.ErrExist
-	}
-	tmp, err := os.CreateTemp(st.dir, uploadPrefix+"*")
-	if err != nil {
-		return 0, err
-	}
-	n, err := io.Copy(tmp, body)
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Chmod(tmp.Name(), 0o640)
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), dst)
-	}
-	if err != nil {
-		_ = os.Remove(tmp.Name())
-		return 0, err
-	}
-	return n, nil
+	return out, err
 }
 
 /* ---------------- HTTP: management API (UI port) ---------------- */
@@ -132,7 +86,7 @@ func (s *server) imagesAPI(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "GET only", http.StatusMethodNotAllowed)
 			return
 		}
-		list, err := s.images.list()
+		list, err := s.images.list(r.Context())
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
 			return
@@ -152,7 +106,7 @@ func (s *server) imagesAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodDelete {
-		s.deleteImage(w, name)
+		s.deleteImage(w, r, name)
 		return
 	}
 	s.uploadImage(w, r, name)
@@ -167,7 +121,7 @@ func (s *server) uploadImage(w http.ResponseWriter, r *http.Request, name string
 		r.Body = http.MaxBytesReader(w, r.Body, s.images.maxSize)
 	}
 	start := time.Now()
-	n, err := s.images.save(name, r.Body, r.URL.Query().Get("overwrite") == "1")
+	n, err := s.images.b.put(r.Context(), name, r.Body, r.ContentLength, r.URL.Query().Get("overwrite") == "1")
 	switch {
 	case errors.Is(err, fs.ErrExist):
 		writeJSON(w, http.StatusConflict, map[string]string{"message": name + " already exists"})
@@ -175,7 +129,7 @@ func (s *server) uploadImage(w http.ResponseWriter, r *http.Request, name string
 		log.Printf("upload %s: %v", name, err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "upload failed: " + err.Error()})
 	case r.ContentLength >= 0 && n != r.ContentLength:
-		_ = os.Remove(filepath.Join(s.images.dir, name))
+		_ = s.images.b.remove(r.Context(), name)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "upload incomplete"})
 	default:
 		log.Printf("upload %s: %d bytes in %s", name, n, time.Since(start).Round(time.Second))
@@ -183,8 +137,8 @@ func (s *server) uploadImage(w http.ResponseWriter, r *http.Request, name string
 	}
 }
 
-func (s *server) deleteImage(w http.ResponseWriter, name string) {
-	if err := os.Remove(filepath.Join(s.images.dir, name)); err != nil {
+func (s *server) deleteImage(w http.ResponseWriter, r *http.Request, name string) {
+	if err := s.images.b.remove(r.Context(), name); err != nil {
 		code := http.StatusInternalServerError
 		if errors.Is(err, fs.ErrNotExist) {
 			code = http.StatusNotFound
@@ -270,23 +224,22 @@ func (st *imageStore) serve(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	f, err := os.Open(filepath.Join(st.dir, name))
-	if err != nil {
+	f, info, err := st.b.open(r.Context(), name)
+	if errors.Is(err, fs.ErrNotExist) {
 		http.NotFound(w, r)
+		return
+	} else if err != nil {
+		log.Printf("image %s: %v", name, err)
+		http.Error(w, "storage unavailable", http.StatusBadGateway)
 		return
 	}
 	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil || !fi.Mode().IsRegular() {
-		http.NotFound(w, r)
-		return
-	}
 	w.Header().Set("Content-Type", "application/octet-stream")
-	http.ServeContent(w, r, name, fi.ModTime(), f) // Range + HEAD: CDI's importer uses both
+	http.ServeContent(w, r, name, info.Modified, f) // Range + HEAD: CDI's importer uses both
 }
 
 // setupImages opens the store; the importer URL defaults to the address /images/ is served on.
-func setupImages(dir, baseURL, imagesListen, uiListen, maxSize string) (*imageStore, error) {
+func setupImages(b blobs, baseURL, imagesListen, uiListen, maxSize string) (*imageStore, error) {
 	var limit int64
 	if maxSize != "" {
 		q, err := resource.ParseQuantity(maxSize)
@@ -309,7 +262,7 @@ func setupImages(dir, baseURL, imagesListen, uiListen, maxSize string) (*imageSt
 		}
 		baseURL = "http://" + net.JoinHostPort(host, port) + "/images/"
 	}
-	return newImageStore(dir, baseURL, limit)
+	return newImageStore(b, baseURL, limit), nil
 }
 
 // defaultImagesDir: outside a cluster the store is on, under the user's data directory

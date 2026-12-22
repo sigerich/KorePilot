@@ -3,9 +3,9 @@ kind: ServiceAccount
 metadata:
   name: {{ include "korepilot.fullname" . }}
   labels: {{- include "korepilot.labels" . | nindent 4 }}
-{{- if .Values.passwordLogin.enabled }}
-# Used only for password sign-in: read the password Secret, issue tokens of tenant accounts (password-login.yaml).
-# Every proxied request still carries the signed-in user's token.
+{{- if include "korepilot.ownToken" . }}
+# Used only for password sign-in (read the password Secret, issue tokens of tenant accounts: password-login.yaml)
+# and to read the S3 keys (s3.yaml). Every proxied request still carries the signed-in user's token.
 automountServiceAccountToken: true
 {{- else }}
 # The pod never talks to the API server as itself: every request carries the signed-in user's token.
@@ -19,7 +19,7 @@ metadata:
   labels: {{- include "korepilot.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
-  {{- if or .Values.imageStore.enabled .Values.artifactStore.enabled }}
+  {{- if and (or .Values.imageStore.enabled .Values.artifactStore.enabled) (not .Values.storage.s3.enabled) }}
   # The image and artifact PVCs are usually ReadWriteOnce: stop the old pod before the new one mounts them.
   strategy: { type: Recreate }
   {{- end }}
@@ -33,7 +33,7 @@ spec:
       {{- end }}
     spec:
       serviceAccountName: {{ include "korepilot.fullname" . }}
-      automountServiceAccountToken: {{ .Values.passwordLogin.enabled }}
+      automountServiceAccountToken: {{ include "korepilot.ownToken" . | eq "true" }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -64,17 +64,39 @@ spec:
             # sign in with an email: email -> account (tenants[].users[].email)
             - { name: KOREPILOT_LOGINS, value: {{ include "korepilot.logins" . | quote }} }
             {{- end }}
+            {{- with .Values.storage.s3 }}
+            {{- if and .enabled (or $.Values.imageStore.enabled $.Values.artifactStore.enabled) }}
+            # images/ and artifacts/ in this bucket rather than on PVCs
+            - { name: KOREPILOT_S3_ENDPOINT, value: {{ required "storage.s3.endpoint: the S3 API URL" .endpoint | quote }} }
+            - { name: KOREPILOT_S3_BUCKET, value: {{ required "storage.s3.bucket" .bucket | quote }} }
+            - { name: KOREPILOT_S3_REGION, value: {{ .region | default "us-east-1" | quote }} }
+            - { name: KOREPILOT_S3_PREFIX, value: {{ .prefix | quote }} }
+            - { name: KOREPILOT_S3_SECRET, value: {{ printf "%s/%s" (.secret.namespace | default $.Release.Namespace) (required "storage.s3.secret.name: the Secret with the S3 keys" .secret.name) | quote }} }
+            {{- with .secret.accessKeyKey }}
+            - { name: KOREPILOT_S3_ACCESS_KEY_KEY, value: {{ . | quote }} }
+            {{- end }}
+            {{- with .secret.secretKeyKey }}
+            - { name: KOREPILOT_S3_SECRET_KEY_KEY, value: {{ . | quote }} }
+            {{- end }}
+            {{- end }}
+            {{- end }}
             {{- if .Values.imageStore.enabled }}
+            {{- if not .Values.storage.s3.enabled }}
             - { name: KOREPILOT_IMAGES_DIR, value: /var/lib/korepilot/images }
+            {{- end }}
             - { name: KOREPILOT_IMAGES_LISTEN, value: "0.0.0.0:{{ .Values.imageStore.port }}" }
             - { name: KOREPILOT_IMAGES_URL, value: "http://{{ include "korepilot.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.imageStore.port }}/images/" }
             {{- with .Values.imageStore.maxUploadSize }}
             - { name: KOREPILOT_IMAGES_MAX_SIZE, value: {{ . | quote }} }
             {{- end }}
+            {{- else }}
+            - { name: KOREPILOT_IMAGES_DIR, value: "off" }
             {{- end }}
             {{- if .Values.artifactStore.enabled }}
             # on the UI port: the Service's own address in the cluster, the UI host through Envoy
+            {{- if not .Values.storage.s3.enabled }}
             - { name: KOREPILOT_ARTIFACTS_DIR, value: /var/lib/korepilot/artifacts }
+            {{- end }}
             - { name: KOREPILOT_ARTIFACTS_URL, value: {{ include "korepilot.artifactsUrl" . | quote }} }
             {{- with .Values.artifactStore.maxUploadSize }}
             - { name: KOREPILOT_ARTIFACTS_MAX_SIZE, value: {{ . | quote }} }
@@ -100,10 +122,10 @@ spec:
           resources: {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
             - { name: kube-ca, mountPath: /etc/korepilot/ca, readOnly: true }
-            {{- if .Values.imageStore.enabled }}
+            {{- if and .Values.imageStore.enabled (not .Values.storage.s3.enabled) }}
             - { name: images, mountPath: /var/lib/korepilot/images }
             {{- end }}
-            {{- if .Values.artifactStore.enabled }}
+            {{- if and .Values.artifactStore.enabled (not .Values.storage.s3.enabled) }}
             - { name: artifacts, mountPath: /var/lib/korepilot/artifacts }
             {{- end }}
       volumes:
@@ -111,12 +133,12 @@ spec:
           configMap:
             name: kube-root-ca.crt
             items: [{ key: ca.crt, path: ca.crt }]
-        {{- if .Values.imageStore.enabled }}
+        {{- if and .Values.imageStore.enabled (not .Values.storage.s3.enabled) }}
         - name: images
           persistentVolumeClaim:
             claimName: {{ .Values.imageStore.persistence.existingClaim | default (printf "%s-images" (include "korepilot.fullname" .)) }}
         {{- end }}
-        {{- if .Values.artifactStore.enabled }}
+        {{- if and .Values.artifactStore.enabled (not .Values.storage.s3.enabled) }}
         - name: artifacts
           persistentVolumeClaim:
             claimName: {{ .Values.artifactStore.persistence.existingClaim | default (printf "%s-artifacts" (include "korepilot.fullname" .)) }}
