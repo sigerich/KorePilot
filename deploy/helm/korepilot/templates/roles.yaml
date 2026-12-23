@@ -42,10 +42,10 @@ rules:
   - apiGroups: [cdi.kubevirt.io]
     resources: [datavolumes/source]
     verbs: [create]
-  # Storage page: lists every PVC, deletes the ones no VM or pod uses
+  # Storage page: lists every PVC, deletes the ones no VM or pod uses, grows disks (patch: spec.resources)
   - apiGroups: [""]
     resources: [persistentvolumeclaims]
-    verbs: [get, list, watch, create, delete]
+    verbs: [get, list, watch, create, patch, delete]
   # Storage page (which pod uses a PVC), VM and disk events
   - apiGroups: [""]
     resources: [pods, events]

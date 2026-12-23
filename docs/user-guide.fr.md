@@ -96,7 +96,8 @@ Ouvrez une VM depuis la liste pour tout voir d'elle, en cartes :
 - **OS invité** : OS, noyau, nom d'hôte, fuseau horaire, utilisateurs connectés et systèmes de fichiers avec
   leur occupation. Nécessite l'**agent invité QEMU** dans la VM ; sans lui, la carte le signale.
 - **Disques** et **Réseau** : chaque disque avec sa source et sa taille ; chaque interface réseau avec son
-  adresse MAC et ses adresses IP.
+  adresse MAC et ses adresses IP. Le bouton d'agrandissement d'un disque l'agrandit : voir
+  [Agrandir un disque](#grow-disk).
 - Les **Instantanés** de cette VM.
 - **Métriques** : graphiques CPU, mémoire, réseau et disque. Choisissez la période dans la carte. Si aucun
   Prometheus n'est trouvé, indiquez-le avec **modifier** (`namespace/service:port`).
@@ -241,7 +242,22 @@ L'onglet **PVCs** est la vue Kubernetes : tous les volumes (PVC) du namespace. C
 disques d'instantanés restaurés, l'état TPM / EFI d'une VM, et les volumes d'autres applications (**Utilisé par**
 indique alors le pod). Supprimer une VM laisse son disque de données derrière elle : un PVC sans DataVolume
 qu'aucune VM ni aucun pod n'utilise est marqué **inutilisé**, et l'onglet indique combien il y en a. Seuls ceux-là
-peuvent être supprimés ici, avec leurs données ; le PVC d'un DataVolume part avec son DataVolume.
+peuvent être supprimés ici, avec leurs données ; le PVC d'un DataVolume part avec son DataVolume. Le bouton
+d'agrandissement d'un PVC l'agrandit, comme ci-dessous.
+
+<a id="grow-disk"></a>
+### Agrandir un disque
+
+Le bouton d'agrandissement d'un disque (page de la VM) ou d'un PVC (onglet PVCs) demande une taille plus grande :
+saisissez-la, ou choisissez **+10 GiB**, **+50%** ou **×2**. Un disque ne fait que grandir : Kubernetes ne sait pas
+réduire un volume. La classe de stockage doit le permettre (la fenêtre le signale sinon), et il faut le droit de
+modifier les PVC, qu'ont les opérateurs de VM et les administrateurs.
+
+Une VM **en marche** voit un volume **Block** agrandi en quelques secondes ; une VM arrêtée, à son prochain
+démarrage. L'invité doit ensuite étendre sa partition et son système de fichiers, ce que la fenêtre montre pour le
+périphérique du disque : sous Linux `growpart` puis `resize2fs` (ext4) ou `xfs_growfs` (xfs), sous Windows
+**Gestion des disques → Étendre le volume**. Ubuntu et la plupart des images cloud agrandissent seules leur
+partition racine au démarrage.
 
 <a id="images"></a>
 ## Images

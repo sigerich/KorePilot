@@ -124,3 +124,7 @@ export const IconFolder = (p: P) => (
 export const IconFile = (p: P) => (
   <svg {...base(p)}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></svg>
 );
+// Grow (a disk): arrows out of a corner
+export const IconGrow = (p: P) => (
+  <svg {...base(p)}><path d="M14 4h6v6" /><path d="M20 4l-7 7" /><path d="M10 20H4v-6" /><path d="M4 20l7-7" /></svg>
+);

@@ -851,4 +851,26 @@ export const fr: Record<string, string> = {
   'At most {n} sockets (maxSockets).': 'Au plus {n} sockets (maxSockets).',
   'At most {m} (maxGuest).': 'Au plus {m} (maxGuest).',
   'The memory limit ({l}) is below {m}: raise it in the YAML first.': 'La limite mémoire ({l}) est inférieure à {m} : augmentez-la d’abord dans le YAML.',
+  // Growing a disk
+  'Grow disk': 'Agrandir le disque',
+  'Grow': 'Agrandir',
+  'Grow to {size}': 'Agrandir à {size}',
+  'New size (GiB)': 'Nouvelle taille (GiB)',
+  'Now {n}; a disk only grows': 'Actuellement {n} ; un disque ne fait que grandir',
+  'Requested: {claim} grows to {size}.': 'Demandé : {claim} passe à {size}.',
+  'The storage class {sc} does not allow volume expansion.': 'La classe de stockage {sc} ne permet pas d’agrandir les volumes.',
+  'A resize is already in progress ({from} → {to}).': 'Un agrandissement est déjà en cours ({from} → {to}).',
+  'The running VM sees the larger disk within a few seconds.': 'La VM en marche voit le disque agrandi en quelques secondes.',
+  'KubeVirt grows the disk image inside the volume: live when it can, otherwise at the next start.':
+    'KubeVirt agrandit l’image disque dans le volume : à chaud quand il le peut, sinon au prochain démarrage.',
+  'The VM sees the larger disk at its next start.': 'La VM verra le disque agrandi à son prochain démarrage.',
+  'A running VM sees a larger Block volume within a few seconds; a stopped one at its next start.':
+    'Une VM en marche voit un volume Block agrandi en quelques secondes ; une VM arrêtée, à son prochain démarrage.',
+  'Then extend the partition and the filesystem inside the guest:': 'Étendez ensuite la partition et le système de fichiers dans l’invité :',
+  'Ubuntu and most cloud images grow their root partition by themselves at boot.':
+    'Ubuntu et la plupart des images cloud agrandissent seules leur partition racine au démarrage.',
+  'Disk Management: right-click the volume, Extend Volume (or diskpart: select volume, extend).':
+    'Gestion des disques : clic droit sur le volume, Étendre le volume (ou diskpart : select volume, extend).',
+  'partitioned disk (e.g. root): partition 1, then its filesystem': 'disque partitionné (p. ex. racine) : partition 1, puis son FS',
+  'filesystem on the whole disk': 'système de fichiers sur tout le disque',
 };

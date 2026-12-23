@@ -692,3 +692,11 @@ td.col-actions { white-space: nowrap; }
 /* VM page: changes waiting for a restart */
 .restart-banner { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
 .restart-pill { margin-left: 6px; }
+
+/* Grow disk dialog */
+.grow-steps { margin: 4px 0 0; padding-left: 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; font-size: 13px; }
+.grow-input { display: flex; align-items: center; gap: 10px; }
+.grow-input input { width: 140px; }
+.code-row { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; min-width: 0; }
+.code-row pre { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--bg-soft, rgba(127,127,127,.08)); font-size: 12px; white-space: pre; overflow-x: auto; }
+button.chip { border: 0; cursor: pointer; }

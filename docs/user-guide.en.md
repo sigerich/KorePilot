@@ -95,7 +95,7 @@ Open a VM from the list to see everything about it, in cards:
 - **Guest OS**: OS, kernel, hostname, time zone, logged-in users and filesystems with their usage. Needs the
   **QEMU guest agent** running in the VM; without it the card says so.
 - **Disks** and **Network**: each disk with its source and size; each network interface with its MAC and IP
-  addresses.
+  addresses. The grow button on a disk makes it bigger: see [Grow a disk](#grow-disk).
 - **Snapshots** of this VM.
 - **Metrics**: CPU, memory, network and disk charts. Pick the time range in the card. If no Prometheus is found,
   set it with **change** (`namespace/service:port`).
@@ -226,7 +226,19 @@ The **PVCs** tab is the Kubernetes view: every volume (PVC) of the namespace. Th
 snapshots, a VM's TPM / EFI state, and volumes of other applications (**Used by** then names the pod). Deleting a
 VM leaves its data disk behind: a PVC with no DataVolume that no VM or pod uses is marked **unused**, and the tab
 shows how many there are. Only those can be deleted here, with their data; a DataVolume's PVC goes with its
-DataVolume.
+DataVolume. The grow button on a PVC makes it bigger, as below.
+
+<a id="grow-disk"></a>
+### Grow a disk
+
+The grow button on a disk (VM page) or a PVC (PVCs tab) asks for a bigger size: type it, or pick **+10 GiB**,
+**+50%** or **×2**. A disk only grows: Kubernetes can't shrink a volume. The storage class must allow it (the
+dialog says when it doesn't), and you need the right to change PVCs, as VM operators and administrators have.
+
+A **running** VM sees a larger **Block** volume within a few seconds; a stopped one at its next start. The guest
+then has to extend its partition and filesystem, which the dialog shows for the disk's device: on Linux
+`growpart` then `resize2fs` (ext4) or `xfs_growfs` (xfs), on Windows **Disk Management → Extend Volume**. Ubuntu
+and most cloud images grow their root partition by themselves at boot.
 
 <a id="images"></a>
 ## Images

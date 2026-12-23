@@ -13,6 +13,7 @@ import { k8s, KObj } from './k8s';
 import { t } from './i18n';
 import { Condition, age, bytes, VM } from './vm';
 import { Card, Field, HelpLink } from './ui';
+import { GrowButton, GrowDisk } from './DiskResize';
 import { ImageStore, imageUrl, sourceDefaults, storedName, useImages } from './images';
 
 /** Requested size of a DataVolume, in whole GiB (0 when unknown). */
@@ -128,6 +129,7 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
   const [filter, setFilter] = useState('');
   const [creating, setCreating] = useState(false);
   const [del, setDel] = useState<Doomed>();
+  const [grow, setGrow] = useState<{ claim: string }>();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
   const [open, setOpen] = useState<string>();
@@ -330,6 +332,9 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
               {usedBy(u.vms, u.pods, !dv)}
               <td className="hide-sm muted">{age(pvc.metadata.creationTimestamp)}</td>
               <td className="col-actions" onClick={(e) => e.stopPropagation()}>
+                {pvc.status?.phase === 'Bound' && (
+                  <GrowButton ctx={ctx} ns={ns} claim={pvc.metadata.name} onClick={() => setGrow({ claim: pvc.metadata.name })} />
+                )}
                 <button
                   className="icon-btn danger"
                   title={dv ? t('Part of DataVolume {n}: delete the DataVolume instead', { n: dv.metadata.name }) : held ? t('In use') : t('Delete')}
@@ -401,6 +406,7 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
       </div>
 
       {creating && <NewDataVolume ctx={ctx} ns={ns} dvs={dvs ?? []} vms={vms} onClose={() => setCreating(false)} />}
+      {grow && <GrowDisk ctx={ctx} ns={ns} claim={grow.claim} onClose={() => setGrow(undefined)} />}
       {del && (
         <div className="modal-backdrop" onClick={() => setDel(undefined)}>
           <div className="dialog" onClick={(e) => e.stopPropagation()}>

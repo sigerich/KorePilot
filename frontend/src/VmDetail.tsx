@@ -8,6 +8,7 @@ import { SnapshotTable, VMSnap } from './Snapshots';
 import { Card, KV, Usage, HelpLink } from './ui';
 import { MetricsCard } from './Metrics';
 import { ChangeProfile } from './VmProfile';
+import { GrowButton, GrowDisk } from './DiskResize';
 import { q } from './prom';
 import { age, bytes, Condition, devicesOf, fmtBytes, pendingRestart, RUN_STRATEGY_HELP, runStrategy, sizing, tone, vcpus, VM, VMI } from './vm';
 import { t } from './i18n';
@@ -145,6 +146,7 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
   });
   const [allIfaces, setAllIfaces] = useState(false);
   const [changing, setChanging] = useState(false);
+  const [growing, setGrowing] = useState<{ claim: string; disk: string; target?: string }>();
   // Changes that wait for a restart (Change…, the YAML, kubectl), with a button to restart now.
   const pending = pendingRestart(vm, vmi);
   const restartDef = ACTIONS.find((a) => a.key === 'restart')!;
@@ -198,7 +200,10 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
       : v.configMap ? ['ConfigMap', v.configMap.name]
       : ['—', ''];
     const pvc = s?.persistentVolumeClaimInfo;
+    // The PVC behind the disk, when there is one (a DataVolume's PVC has its name).
+    const claim: string | undefined = pvc?.claimName ?? v.persistentVolumeClaim?.claimName ?? v.dataVolume?.name;
     return {
+      claim,
       name: d.name,
       type: [kind, bus].filter(Boolean).join(' · '),
       target: s?.target,
@@ -245,6 +250,7 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
       </div>
 
       {changing && <ChangeProfile ctx={ctx} vm={vm} vmi={vmi} running={!!vmi} onClose={() => setChanging(false)} onError={onError} />}
+      {growing && <GrowDisk ctx={ctx} ns={ns} claim={growing.claim} disk={growing.disk} target={growing.target} running={!!vmi} onClose={() => setGrowing(undefined)} />}
       {askRestart && <Confirm def={restartDef} name={name} busy={restarting} onOk={restartNow} onCancel={() => setAskRestart(false)} />}
       {pending && (
         <div className="callout warn restart-banner">
@@ -420,7 +426,7 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
 
         <Card title={t('Disks')} full>
           <table className="mini">
-            <thead><tr><th>{t('Name')}</th><th>{t('Type')}</th><th>{t('Target')}</th><th>{t('Boot')}</th><th>{t('Source')}</th><th className="col-num">{t('Size')}</th><th>{t('Mode')}</th><th>{t('Snapshot')}</th></tr></thead>
+            <thead><tr><th>{t('Name')}</th><th>{t('Type')}</th><th>{t('Target')}</th><th>{t('Boot')}</th><th>{t('Source')}</th><th className="col-num">{t('Size')}</th><th>{t('Mode')}</th><th>{t('Snapshot')}</th><th className="col-actions" /></tr></thead>
             <tbody>
               {disks.map((d: any) => (
                 <tr key={d.name}>
@@ -432,9 +438,12 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
                   <td className="col-num">{d.size}</td>
                   <td className="muted">{d.mode}</td>
                   <td title={d.snap?.reason}>{d.snap ? (d.snap.enabled ? t('yes') : <span className="muted">{t('no')}</span>) : ''}</td>
+                  <td className="col-actions">
+                    {d.claim && <GrowButton ctx={ctx} ns={ns} claim={d.claim} onClick={() => setGrowing({ claim: d.claim, disk: d.name, target: d.target })} />}
+                  </td>
                 </tr>
               ))}
-              {!disks.length && <tr><td colSpan={8} className="muted">{t('No disks.')}</td></tr>}
+              {!disks.length && <tr><td colSpan={9} className="muted">{t('No disks.')}</td></tr>}
             </tbody>
           </table>
         </Card>
