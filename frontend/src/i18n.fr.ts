@@ -81,7 +81,7 @@ export const fr: Record<string, string> = {
   Source: 'Source',
   Size: 'Taille',
   Mode: 'Mode',
-  Snapshot: 'Instantané',
+  Snapshot: 'Snapshot',
   Age: 'Âge',
   'Host link': 'Lien hôte',
   Subnet: 'Sous-réseau',
@@ -126,7 +126,7 @@ export const fr: Record<string, string> = {
   'Pause {n}? Its vCPUs are suspended: it keeps its memory but stops running and answering on the network until unpaused.':
     'Suspendre {n} ? Ses vCPU sont mis en pause : elle garde sa mémoire mais ne s’exécute plus et ne répond plus sur le réseau jusqu’à la reprise.',
   'Freeze the filesystems of {n}? Writes inside the guest block until you unfreeze (automatic after 5 minutes). Used for consistent backups / snapshots.':
-    'Geler les systèmes de fichiers de {n} ? Les écritures dans l’invité sont bloquées jusqu’au dégel (automatique après 5 minutes). Sert aux sauvegardes / instantanés cohérents.',
+    'Geler les systèmes de fichiers de {n} ? Les écritures dans l’invité sont bloquées jusqu’au dégel (automatique après 5 minutes). Sert aux sauvegardes / snapshots cohérents.',
   'Live-migrate {n} to another node? It keeps running during the move.':
     'Migrer à chaud {n} vers un autre nœud ? Elle continue de tourner pendant le déplacement.',
   'Delete {n}? The VM is removed, along with the DataVolumes it created from its templates. This cannot be undone.':
@@ -422,7 +422,7 @@ export const fr: Record<string, string> = {
   'Allow SSH password login': 'Autoriser la connexion SSH par mot de passe',
   'Install the QEMU guest agent': 'Installer l’agent invité QEMU',
   'At first boot (needs Internet access from the VM). Gives the guest OS and logged-in users, and consistent snapshots':
-    'Au premier démarrage (la VM doit accéder à Internet). Donne l’OS invité et les utilisateurs connectés, et des instantanés cohérents',
+    'Au premier démarrage (la VM doit accéder à Internet). Donne l’OS invité et les utilisateurs connectés, et des snapshots cohérents',
   'Cloud images disable it by default': 'Les images cloud la désactivent par défaut',
   root: 'racine',
   data: 'données',
@@ -437,7 +437,7 @@ export const fr: Record<string, string> = {
   // ---- storage (DataVolumes)
   'Filter DataVolumes': 'Filtrer les DataVolumes',
   'VM state (TPM / EFI)': 'état de VM (TPM / EFI)',
-  'restored from a snapshot': 'restauré d’un instantané',
+  'restored from a snapshot': 'restauré d’un snapshot',
   Pod: 'Pod',
   pod: 'pod',
   unused: 'inutilisé',
@@ -490,11 +490,11 @@ export const fr: Record<string, string> = {
   'Copy failed': 'Échec de la copie',
 
   // ---- snapshots
-  Snapshots: 'Instantanés',
-  'Take snapshot': 'Prendre un instantané',
-  'Filter by snapshot or VM': 'Filtrer par instantané ou VM',
+  Snapshots: 'Snapshots',
+  'Take snapshot': 'Prendre un snapshot',
+  'Filter by snapshot or VM': 'Filtrer par snapshot ou VM',
   'The KubeVirt snapshot API (snapshot.kubevirt.io) is not available on this cluster.':
-    'L’API d’instantanés KubeVirt (snapshot.kubevirt.io) n’est pas disponible sur ce cluster.',
+    'L’API de snapshots KubeVirt (snapshot.kubevirt.io) n’est pas disponible sur ce cluster.',
   Consistency: 'Cohérence',
   Volumes: 'Volumes',
   Taken: 'Pris',
@@ -506,8 +506,8 @@ export const fr: Record<string, string> = {
   skipped: 'ignoré',
   'Not ready to use': 'Pas encore utilisable',
   Restore: 'Restaurer',
-  'No snapshots yet.': 'Aucun instantané pour l’instant.',
-  'Delete snapshot': 'Supprimer l’instantané',
+  'No snapshots yet.': 'Aucun snapshot pour l’instant.',
+  'Delete snapshot': 'Supprimer le snapshot',
   'Delete {n}? This cannot be undone.': 'Supprimer {n} ? Cette action est irréversible.',
   Restores: 'Restaurations',
   'history of restore operations': 'historique des restaurations',
@@ -519,20 +519,20 @@ export const fr: Record<string, string> = {
   'No restores yet.': 'Aucune restauration pour l’instant.',
   'Virtual machine': 'Machine virtuelle',
   'Pick a VM': 'Choisissez une VM',
-  'None of its volumes can be snapshotted': 'Aucun de ses volumes ne peut être pris en instantané',
+  'None of its volumes can be snapshotted': 'Aucun de ses volumes ne peut être pris en snapshot',
   'The VM is stopped: the snapshot is taken offline and is fully consistent.':
-    'La VM est arrêtée : l’instantané est pris hors ligne et est entièrement cohérent.',
+    'La VM est arrêtée : le snapshot est pris hors ligne et est entièrement cohérent.',
   'The VM is running with the guest agent: its filesystems are frozen for a moment so the snapshot is consistent.':
-    'La VM tourne avec l’agent invité : ses systèmes de fichiers sont gelés un instant pour que l’instantané soit cohérent.',
+    'La VM tourne avec l’agent invité : ses systèmes de fichiers sont gelés un instant pour que le snapshot soit cohérent.',
   'The VM is running without the guest agent: the snapshot is crash-consistent (like a power cut).':
-    'La VM tourne sans agent invité : l’instantané est cohérent après crash (comme une coupure de courant).',
-  'Restore snapshot': 'Restaurer l’instantané',
+    'La VM tourne sans agent invité : le snapshot est cohérent après crash (comme une coupure de courant).',
+  'Restore snapshot': 'Restaurer le snapshot',
   'Restore {name}': 'Restaurer {name}',
   'Create {name}': 'Créer {name}',
   'Restore {name} in place': 'Restaurer {name} sur place',
   'The VM no longer exists.': 'La VM n’existe plus.',
   'Its disks and spec go back to the snapshot: everything written since is lost.':
-    'Ses disques et sa spec reviennent à l’instantané : tout ce qui a été écrit depuis est perdu.',
+    'Ses disques et sa spec reviennent au snapshot : tout ce qui a été écrit depuis est perdu.',
   'It is running: KubeVirt stops it first, and it stays stopped afterwards.':
     'Elle tourne : KubeVirt l’arrête d’abord, et elle reste arrêtée ensuite.',
   'Restore into a new VM': 'Restaurer dans une nouvelle VM',
@@ -700,7 +700,7 @@ export const fr: Record<string, string> = {
   Contents: 'Sommaire',
   'Help for this page': 'Aide pour cette page',
   'About KorePilot': 'À propos de KorePilot',
-  'A KubeVirt console: virtual machines, consoles, snapshots, disks and images on Kubernetes.': 'Une console KubeVirt : machines virtuelles, consoles, instantanés, disques et images sur Kubernetes.',
+  'A KubeVirt console: virtual machines, consoles, snapshots, disks and images on Kubernetes.': 'Une console KubeVirt : machines virtuelles, consoles, snapshots, disques et images sur Kubernetes.',
   'Build': 'Build',
   'Build info unavailable: {e}': 'Informations de build indisponibles : {e}',
   'Version': 'Version',

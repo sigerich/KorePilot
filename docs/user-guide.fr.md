@@ -32,7 +32,7 @@ Choisissez le cluster dans la liste en haut de la barre latérale.
   latérale ; le navigateur s'en souvient.
 - Le sélecteur en haut de la barre latérale passe de **Virtualisation** (les VM) à **[Kubernetes](#kubernetes)**
   (Deployments, Pods…).
-- Côté virtualisation, la **barre latérale** liste les pages : *Machines virtuelles* et *Instantanés* (charges de travail), puis
+- Côté virtualisation, la **barre latérale** liste les pages : *Machines virtuelles* et *Snapshots* (charges de travail), puis
   *Nœuds*, *Réseau*, *Stockage*, *Images* et *Tailles et profils* (infrastructure).
 - En bas : le cluster courant, **Aide**, **À propos** (versions de KorePilot et du cluster), le thème clair /
   sombre et le choix de langue **EN / FR**.
@@ -66,7 +66,7 @@ elle tourne, et **⋯** pour le reste. Les mêmes actions sont sur la page de la
 | **Suspendre / Reprendre** | Suspend les vCPU. La VM garde sa mémoire mais ne tourne plus et ne répond plus sur le réseau jusqu'à la reprise. |
 | **Geler / Dégeler les systèmes de fichiers** | L'invité vide ses caches et gèle ses disques, pour une sauvegarde cohérente. Les écritures dans l'invité attendent le dégel (automatique après 5 minutes). Nécessite l'agent invité. |
 | **Migrer** | Déplace la VM en marche vers un autre nœud sans l'arrêter. Possible seulement si la page de la VM indique *Migration à chaud : Possible*. |
-| **Prendre un instantané** | Voir [Instantanés](#snapshots). |
+| **Prendre un snapshot** | Voir [Snapshots](#snapshots). |
 | **Voir le YAML** | Affiche la définition Kubernetes de la VM, avec un bouton pour la copier. |
 | **Supprimer la VM** | Supprime la VM et les disques qu'elle a créés. Les disques attachés avec *L'utiliser directement* sont conservés. Irréversible. |
 
@@ -101,7 +101,7 @@ Ouvrez une VM depuis la liste pour tout voir d'elle, en cartes :
   [Agrandir un disque](#grow-disk)) et la corbeille le retire de la VM (voir [Retirer un disque](#remove-disk)).
   **Ajouter une carte réseau…** ajoute une interface réseau, et la corbeille d'une interface la retire (voir
   [Interfaces réseau](#add-nic)).
-- Les **Instantanés** de cette VM.
+- Les **Snapshots** de cette VM.
 - **Métriques** : graphiques CPU, mémoire, réseau et disque. Choisissez la période dans la carte. Si aucun
   Prometheus n'est trouvé, indiquez-le avec **modifier** (`namespace/service:port`).
 - **Événements** (environ la dernière heure, tels que conservés par le cluster) et **Conditions** : le premier
@@ -194,7 +194,7 @@ terminée.
    - **Clés SSH autorisées**, une par ligne, et si SSH accepte les mots de passe.
    - **Installer l'agent invité QEMU** (coché par défaut) : installé et démarré au premier démarrage, la VM doit
      donc accéder à Internet (ou à un miroir de paquets). Il remplit la carte *OS invité* et donne des
-     instantanés cohérents.
+     snapshots cohérents.
    - Windows n'a pas de cloud-init : définissez le mot de passe Administrateur et l'IP dans la console VNC au
      premier démarrage.
 6. **Vérification** : les objets Kubernetes qui vont être créés, en YAML. Vous pouvez les modifier ; toucher de
@@ -204,23 +204,23 @@ Raccourcis : sur la page [Stockage](#storage), le **+** d'un DataVolume ouvre l'
 disque racine ; sur la page [Images](#images), une image peut d'abord devenir un DataVolume.
 
 <a id="snapshots"></a>
-## Instantanés
+## Snapshots
 
-Un instantané enregistre les disques et les réglages d'une VM à un instant donné. Prenez-en un depuis le menu
-**⋯** d'une VM, depuis sa page, ou avec **Prendre un instantané** sur la page Instantanés. La fenêtre indique sa
+Un snapshot enregistre les disques et les réglages d'une VM à un instant donné. Prenez-en un depuis le menu
+**⋯** d'une VM, depuis sa page, ou avec **Prendre un snapshot** sur la page Snapshots. La fenêtre indique sa
 cohérence :
 
 - **Hors ligne (VM arrêtée)** : la VM est arrêtée ; entièrement cohérent.
 - **En ligne · systèmes de fichiers gelés** : en marche avec l'agent invité ; les disques de l'invité sont gelés
-  un instant, l’instantané est donc cohérent.
+  un instant, le snapshot est donc cohérent.
 - **En ligne · cohérent après crash** : en marche sans l'agent invité ; comme une coupure de courant.
   Généralement suffisant, mais installez l'agent invité pour mieux faire.
 
 Les disques qui ne peuvent pas être inclus sont listés comme ignorés.
 
-Depuis la page Instantanés, **Restaurer** un instantané :
+Depuis la page Snapshots, **Restaurer** un snapshot :
 
-- **sur place** : les disques et réglages de la VM reviennent à l'état de l'instantané. Tout ce qui a été écrit
+- **sur place** : les disques et réglages de la VM reviennent à l'état du snapshot. Tout ce qui a été écrit
   depuis est perdu. Une VM en marche est d'abord arrêtée et reste arrêtée.
 - **dans une nouvelle VM** : une copie avec ses propres disques et une nouvelle MAC et IP ; la VM d'origine
   n'est pas touchée. Choisissez si elle démarre une fois restaurée.
@@ -246,7 +246,7 @@ La page Stockage liste les **DataVolumes** : les disques des VM. Pour chacun : s
 
 L'onglet **PVCs** est la vue Kubernetes : tous les volumes (PVC) du namespace. Ceux des DataVolumes ont
 **DataVolume** comme origine ; les autres sont les disques de données créés par l'assistant (`web1-data`), les
-disques d'instantanés restaurés, l'état TPM / EFI d'une VM, et les volumes d'autres applications (**Utilisé par**
+disques de snapshots restaurés, l'état TPM / EFI d'une VM, et les volumes d'autres applications (**Utilisé par**
 indique alors le pod). Supprimer une VM laisse son disque de données derrière elle : un PVC sans DataVolume
 qu'aucune VM ni aucun pod n'utilise est marqué **inutilisé**, et l'onglet indique combien il y en a. Seuls ceux-là
 peuvent être supprimés ici, avec leurs données ; le PVC d'un DataVolume part avec son DataVolume. Le bouton
