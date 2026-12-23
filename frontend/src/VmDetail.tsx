@@ -7,7 +7,8 @@ import { IconCamera } from './Icons';
 import { SnapshotTable, VMSnap } from './Snapshots';
 import { Card, KV, Usage, HelpLink } from './ui';
 import { MetricsCard } from './Metrics';
-import { ChangeProfile } from './VmProfile';
+import { ChangeSize } from './VmSize';
+import { AddDisk } from './DiskAdd';
 import { GrowButton, GrowDisk } from './DiskResize';
 import { q } from './prom';
 import { age, bytes, Condition, devicesOf, fmtBytes, pendingRestart, RUN_STRATEGY_HELP, runStrategy, sizing, tone, vcpus, VM, VMI } from './vm';
@@ -147,6 +148,8 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
   const [allIfaces, setAllIfaces] = useState(false);
   const [changing, setChanging] = useState(false);
   const [growing, setGrowing] = useState<{ claim: string; disk: string; target?: string }>();
+  const [adding, setAdding] = useState(false);
+  const canPatch = useCan(ctx, ns, 'patch', R.vms, name);
   // Changes that wait for a restart (Change…, the YAML, kubectl), with a button to restart now.
   const pending = pendingRestart(vm, vmi);
   const restartDef = ACTIONS.find((a) => a.key === 'restart')!;
@@ -249,7 +252,8 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
         </div>
       </div>
 
-      {changing && <ChangeProfile ctx={ctx} vm={vm} vmi={vmi} running={!!vmi} onClose={() => setChanging(false)} onError={onError} />}
+      {changing && <ChangeSize ctx={ctx} vm={vm} vmi={vmi} running={!!vmi} onClose={() => setChanging(false)} onError={onError} />}
+      {adding && <AddDisk ctx={ctx} vm={vm} vms={vms} running={!!vmi} onClose={() => setAdding(false)} onError={onError} />}
       {growing && <GrowDisk ctx={ctx} ns={ns} claim={growing.claim} disk={growing.disk} target={growing.target} running={!!vmi} onClose={() => setGrowing(undefined)} />}
       {askRestart && <Confirm def={restartDef} name={name} busy={restarting} onOk={restartNow} onCancel={() => setAskRestart(false)} />}
       {pending && (
@@ -287,7 +291,7 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
 
         <Card
           title={t('Compute')}
-          extra={<button className="btn btn-sm" onClick={() => setChanging(true)} title={t('Change the size or the OS profile')}>{t('Change…')}</button>}
+          extra={<button className="btn btn-sm" onClick={() => setChanging(true)} title={t('Change the vCPUs and memory')}>{t('Change…')}</button>}
         >
           <KV rows={[
             ['vCPU', size.cpu !== undefined && (
@@ -424,7 +428,11 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
           })()}
         />
 
-        <Card title={t('Disks')} full>
+        <Card
+          title={t('Disks')}
+          full
+          extra={canPatch && <button className="btn btn-sm" onClick={() => setAdding(true)} title={t('Add a new blank disk or a free PVC')}>{t('Add disk…')}</button>}
+        >
           <table className="mini">
             <thead><tr><th>{t('Name')}</th><th>{t('Type')}</th><th>{t('Target')}</th><th>{t('Boot')}</th><th>{t('Source')}</th><th className="col-num">{t('Size')}</th><th>{t('Mode')}</th><th>{t('Snapshot')}</th><th className="col-actions" /></tr></thead>
             <tbody>

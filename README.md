@@ -33,7 +33,10 @@ It is also built into the app: **Help** in the sidebar, or the **?** next to a p
   or use it directly), optional data disk, bridge network with a static IP/MAC (next free ones suggested),
   cloud-init user. "Clone VM" pre-fills from an existing VM. Windows profiles drop cloud-init and can attach the
   virtio-win driver CD (see [Windows VMs](#windows-vms)).
-- **Change profile / size** of an existing VM from its page (Compute card), with an optional restart.
+- **Change the size** of an existing VM from its page (Compute card): its vCPUs and memory, or its instancetype,
+  with an optional restart.
+- **Disks**: add a new blank disk or a free PVC to a VM (attached at its next start, with an optional restart),
+  and grow a disk (VM page or PVCs tab).
 - **GPUs and host devices**: shown on the VM list (`GPU L40S`), the VM page, and per node (cards held by VMs out of
   the node's total).
 - **Storage**: DataVolumes with import progress and importer errors; click one to see its events and those of
@@ -67,9 +70,11 @@ It is also built into the app: **Help** in the sidebar, or the **?** next to a p
 3. In Windows, run `virtio-win-guest-tools.exe` from the driver CD (drivers and QEMU guest agent), then make the
    virtio disk driver start at boot: `sc.exe config viostor start= boot`. If the `viostor` service doesn't exist
    yet, attach a small virtio disk once so Windows installs it.
-4. VM page, Compute card, **Change…**: switch to the `.virtio` profile and restart. The NIC becomes a new adapter:
-   set the static IP on it again. If Windows stops with `INACCESSIBLE_BOOT_DEVICE`, switch back to the previous
-   profile.
+4. Switch the VM to the `.virtio` profile and restart it (the UI doesn't change OS profiles: a guest without the
+   drivers wouldn't boot):
+   `kubectl patch vm <name> -n <ns> --type merge -p '{"spec":{"preference":{"name":"windows.2k25.virtio"}}}'`, then
+   **Restart** on the VM page. The NIC becomes a new adapter: set the static IP on it again. If Windows stops with
+   `INACCESSIBLE_BOOT_DEVICE`, patch the previous profile back.
 
 The serial console stays empty on Windows unless EMS is turned on in the guest
 (`bcdedit /ems {current} on`, `bcdedit /emssettings EMSPORT:1 EMSBAUDRATE:115200`); VNC always works.
@@ -108,7 +113,7 @@ permissions of its own (unless [password sign-in](#password-sign-in) is on); it 
 the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.32      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.33      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -118,10 +123,12 @@ Any token the API server accepts works, not only the chart's account (another Se
 when the API server is configured for OIDC). Without an identity provider, see [Tenants](#tenants).
 Outside a cluster the same mode runs with `./korepilot -mode token -api-server https://… -ca-file ca.crt`.
 
-The chart is also published as an OCI artifact, so a cluster can be installed without this repository:
+The chart is also published as an OCI artifact, so a cluster can be installed without this repository
+(pulling the image and the chart, mirroring them to a registry of your own, air-gapped installs:
+[docs/install.md](docs/install.md)):
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.32 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.33 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -364,11 +371,12 @@ Outside a cluster: `-s3-endpoint`, `-s3-bucket`, `-s3-prefix`, `-s3-region`, and
 | `backend/s3blobs.go` | … or an S3 bucket (AWS SDK), with its keys read from a Secret |
 | `frontend/src/k8s.ts` | `k8s()` fetch, `useWatchList()` = LIST + streaming WATCH into the React Query cache (410 → relist), 401 → sign-in |
 | `frontend/src/App.tsx` | shell, hash routes, sidebar, context picker (one VM namespace for now), VM table, YAML drawer, auth wrapper |
-| `frontend/src/VmDetail.tsx`, `actions.tsx`, `VmProfile.tsx` | VM page, VM actions, change profile / size |
+| `frontend/src/VmDetail.tsx`, `actions.tsx`, `VmSize.tsx` | VM page, VM actions, change size |
 | `frontend/src/Wizard.tsx` | create / clone VM |
 | `frontend/src/tags.ts` | VM tags: labels `tags.korepilot.io/<key>`, parsed from "web, env=prod" |
 | `frontend/src/InstanceTypes.tsx` | instancetypes and preferences |
 | `frontend/src/Storage.tsx`, `Images.tsx`, `images.ts` | DataVolumes and PVCs tabs, image store |
+| `frontend/src/DiskAdd.tsx`, `DiskResize.tsx` | add a disk to a VM, grow a disk |
 | `frontend/src/Artifacts.tsx`, `artifacts.ts` | the Artifacts page: folders, uploads, the `curl` hint |
 | `frontend/src/Snapshots.tsx` | snapshots and restores |
 | `frontend/src/Nodes.tsx`, `Network.tsx` | nodes, network objects |

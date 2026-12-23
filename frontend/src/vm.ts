@@ -61,11 +61,12 @@ export function tone(st: string) {
   return 'warn'; // Starting, Stopping, Migrating, Provisioning, Paused, WaitingForVolumeBinding…
 }
 
-// Kubernetes quantity ("72Gi", "512M", "1.5Gi") -> bytes
+// Kubernetes quantity ("72Gi", "512M", "1.5Gi", "68719476736", "1e9") -> bytes
 export function bytes(q?: string) {
-  const m = q?.match(/^([\d.]+)\s*([KMGTPE]i?)?$/);
+  const m = q?.match(/^([\d.]+(?:[eE][+-]?\d+)?)\s*([kKMGTPE]i?)?$/);
   if (!m) return undefined;
-  const pow = 'KMGTPE'.indexOf(m[2]?.[0] ?? '') + 1;
+  // No suffix: plain bytes (CDI writes DataVolume PVC sizes that way).
+  const pow = m[2] ? 'KMGTPE'.indexOf(m[2][0].toUpperCase()) + 1 : 0;
   return Number(m[1]) * (m[2]?.endsWith('i') ? 1024 : 1000) ** pow;
 }
 export function fmtBytes(b?: number) {
@@ -167,6 +168,14 @@ export function pendingRestart(v: VM, vmi?: VMI) {
     const hm = bytes(vmi.status?.memory?.guestCurrent) ?? wanted(vmi.spec?.domain).mem;
     if (want.mem !== undefined && hm !== undefined && want.mem !== hm) items.push(`${t('Memory')} ${fmtBytes(hm)} → ${fmtBytes(want.mem)}`);
   }
+  // Disks added to (or taken out of) the VM since it started. Volumes hotplugged into the instance alone aren't changes.
+  const names = (ds?: any[]) => new Set<string>((ds ?? []).map((d) => d.name));
+  const vmDisks = names(v.spec?.template?.spec?.domain?.devices?.disks);
+  const vmiDisks = names((vmi.spec as any)?.domain?.devices?.disks);
+  const hot = new Set<string>(((vmi.spec as any)?.volumes ?? [])
+    .filter((x: any) => x.persistentVolumeClaim?.hotpluggable || x.dataVolume?.hotpluggable).map((x: any) => x.name));
+  vmDisks.forEach((d) => !vmiDisks.has(d) && items.push(t('Disk {name} added', { name: d })));
+  vmiDisks.forEach((d) => !vmDisks.has(d) && !hot.has(d) && items.push(t('Disk {name} removed', { name: d })));
   const c = v.status?.conditions?.find((x) => x.type === 'RestartRequired' && x.status === 'True');
   return items.length || c ? { items, message: c?.message } : undefined;
 }

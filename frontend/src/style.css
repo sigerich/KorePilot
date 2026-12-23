@@ -700,3 +700,4 @@ td.col-actions { white-space: nowrap; }
 .code-row { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; min-width: 0; }
 .code-row pre { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--bg-soft, rgba(127,127,127,.08)); font-size: 12px; white-space: pre; overflow-x: auto; }
 button.chip { border: 0; cursor: pointer; }
+.add-disk-mode { margin-bottom: 12px; }

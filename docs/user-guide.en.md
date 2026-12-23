@@ -91,26 +91,28 @@ Open a VM from the list to see everything about it, in cards:
   labels, and its **tags**: **Edit** changes them (same form as in the wizard; **Esc** cancels). It is there only
   if your account may change the VM.
 - **Compute**: vCPUs and their layout, CPU model, memory, GPUs and host devices, the size (instancetype) and OS
-  profile (preference). **Change…** changes the profile or size: see below.
+  profile (preference). **Change…** changes the size: see below.
 - **Guest OS**: OS, kernel, hostname, time zone, logged-in users and filesystems with their usage. Needs the
   **QEMU guest agent** running in the VM; without it the card says so.
 - **Disks** and **Network**: each disk with its source and size; each network interface with its MAC and IP
-  addresses. The grow button on a disk makes it bigger: see [Grow a disk](#grow-disk).
+  addresses. **Add disk…** adds a disk (see [Add a disk](#add-disk)); the grow button on a disk makes it bigger
+  (see [Grow a disk](#grow-disk)).
 - **Snapshots** of this VM.
 - **Metrics**: CPU, memory, network and disk charts. Pick the time range in the card. If no Prometheus is found,
   set it with **change** (`namespace/service:port`).
 - **Events** (the last hour or so, as kept by the cluster) and **Conditions**: the first place to look when a VM
   does not start.
 
-### Change the profile or size
+### Change the size
 
-On the Compute card, **Change…** lets you pick another **OS profile** and **size**: an instance type, or for a VM
-sized by hand (no instance type), its number of **vCPUs** and its **memory**. KubeVirt applies the change at the
-next start: tick **Restart now** to shut the guest down cleanly and start it again right away. Settings written in
-the VM itself (not coming from the profile) are listed and stay as they are.
+On the Compute card, **Change…** sets the VM's **size**: another instance type, or for a VM sized by hand (no
+instance type), its number of **vCPUs** and its **memory**. KubeVirt applies the change at the next start: tick
+**Restart now** to shut the guest down cleanly and start it again right away. The OS profile isn't changed here:
+it sets the disk bus and network card model, and a guest without the matching drivers wouldn't boot (for Windows,
+see [Windows VMs](#windows)).
 
 Until the VM restarts, its page shows **Waiting for a restart** with what changed (for instance *vCPU 8 → 12 ·
-Memory 16 GiB → 32 GiB*) and a **Restart** button, and the VM list marks it **Restart needed**. The same applies to
+Memory 16 GiB → 32 GiB · Disk disk1 added*) and a **Restart** button, and the VM list marks it **Restart needed**. The same applies to
 changes made in the YAML or with `kubectl`. If the node has no room for the new size, the VM stays pending after
 the restart: lower the size again to start it.
 
@@ -240,6 +242,29 @@ then has to extend its partition and filesystem, which the dialog shows for the 
 `growpart` then `resize2fs` (ext4) or `xfs_growfs` (xfs), on Windows **Disk Management → Extend Volume**. Ubuntu
 and most cloud images grow their root partition by themselves at boot.
 
+<a id="add-disk"></a>
+### Add a disk
+
+On the VM page, **Disks → Add disk…** adds a disk to the VM:
+
+- **New blank disk**: a new, empty PVC of the size, storage class and volume mode you choose (Block is the fastest
+  for VMs). It is named after the VM and the disk (`<vm>-disk1`), and stays when the disk is taken out of the VM.
+- **Existing PVC**: one that no VM and no pod uses, for instance a disk kept from a deleted VM. A DataVolume's PVC
+  is attached through its DataVolume. Don't attach an image other VMs are cloned from: the guest writes to it.
+
+The **bus** is virtio by default (the fastest; Linux has the drivers), or the OS profile's when the VM has one
+(Windows profiles: sata). The disk gets its name as serial number, so a Linux guest finds it at
+`/dev/disk/by-id/virtio-<name>` whatever its order.
+
+KubeVirt attaches the disk at the VM's **next start**: tick **Restart now** to restart it right away. Until then
+the VM page shows **Waiting for a restart**. (KorePilot doesn't hot-plug disks into a running VM: it would need a
+SCSI bus, and KubeVirt 1.9 can't do it at all in namespaces whose default ServiceAccount doesn't mount its token,
+as hardened clusters such as RKE2's CIS profile set.)
+
+A new disk is empty: the dialog ends with the commands to format and mount it in a Linux guest. On Windows, open
+**Disk Management**, initialize the disk and create a volume. Adding a disk needs the right to change the VM and
+to create PVCs, as VM operators and administrators have.
+
 <a id="images"></a>
 ## Images
 
@@ -288,7 +313,7 @@ store is off, ask your administrator.
 <a id="sizes"></a>
 ## Sizes & profiles
 
-Lists what the wizard and *Change…* offer:
+Lists what the wizard and *Change…* offer (the wizard alone offers the preferences):
 
 - **Sizes** (instancetypes): vCPUs and memory, by series. Filter by series or name.
 - **Preferences** (OS profiles): disk bus, network card model, firmware, and the minimum resources the OS needs.
@@ -365,9 +390,11 @@ it the page says so and shows the services only. The page refreshes every 10 sec
    cloud-init).
 4. In Windows, run `virtio-win-guest-tools.exe` from the driver CD (drivers and guest agent), then make the
    virtio disk driver start at boot: `sc.exe config viostor start= boot`.
-5. On the VM page, **Compute → Change…**: switch to the `.virtio` profile, for better speed, and restart. The
-   network card becomes a new adapter: set its static IP again. If Windows stops with
-   `INACCESSIBLE_BOOT_DEVICE`, switch back to the previous profile.
+5. Switch the VM to the `.virtio` profile, for better speed, and restart it. The console doesn't change OS
+   profiles (a guest without the drivers wouldn't boot), so ask your administrator or use `kubectl`:
+   `kubectl patch vm <name> -n <namespace> --type merge -p '{"spec":{"preference":{"name":"windows.2k25.virtio"}}}'`,
+   then **Restart** on the VM page. The network card becomes a new adapter: set its static IP again. If Windows
+   stops with `INACCESSIBLE_BOOT_DEVICE`, patch the previous profile back.
 
 The serial **Console** stays empty unless EMS is on in the guest (`bcdedit /ems {current} on`); VNC always works.
 

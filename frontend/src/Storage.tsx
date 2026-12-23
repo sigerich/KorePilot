@@ -95,12 +95,12 @@ const pvcTone = (p?: string) => (p === 'Bound' ? 'live' : p === 'Lost' ? 'down' 
 const dvOf = (p: PVC, dvs: DV[]) => dvs.find((d) => (d.status?.claimName ?? d.metadata.name) === p.metadata.name);
 
 /** CDI's helpers, there only while an import or clone runs: prime PVCs (owned by the target PVC), scratch PVCs. */
-const isCdiHelper = (p: PVC) =>
+export const isCdiHelper = (p: PVC) =>
   (p.metadata.ownerReferences ?? []).some((o) => o.kind === 'PersistentVolumeClaim' || o.kind === 'Pod')
   || (p.metadata.labels?.app === 'containerized-data-importer' && p.metadata.name.endsWith('-scratch'));
 
 /** Who holds a PVC: VMs whose volumes name it, the VM whose state it keeps, and other pods mounting it. */
-function pvcUsers(pvc: PVC, vms: VM[], pods: Pod[]) {
+export function pvcUsers(pvc: PVC, vms: VM[], pods: Pod[]) {
   const name = pvc.metadata.name;
   const stateOf = pvc.metadata.labels?.['persistent-state-for'];
   const vmUsers = vms.filter((vm) =>

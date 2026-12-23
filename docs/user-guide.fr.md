@@ -91,29 +91,29 @@ Ouvrez une VM depuis la liste pour tout voir d'elle, en cartes :
   chaud** (et pourquoi si non), labels, et ses **tags** : **Modifier** les change (même format que dans
   l'assistant ; **Échap** annule). Le lien n'apparaît que si votre compte peut modifier la VM.
 - **Calcul** : les vCPU et leur répartition, le modèle de CPU, la mémoire, les GPU et périphériques de l'hôte, la
-  taille (instancetype) et le profil d'OS (preference). **Modifier…** change le profil ou la taille : voir
-  ci-dessous.
+  taille (instancetype) et le profil d'OS (preference). **Modifier…** change la taille : voir ci-dessous.
 - **OS invité** : OS, noyau, nom d'hôte, fuseau horaire, utilisateurs connectés et systèmes de fichiers avec
   leur occupation. Nécessite l'**agent invité QEMU** dans la VM ; sans lui, la carte le signale.
 - **Disques** et **Réseau** : chaque disque avec sa source et sa taille ; chaque interface réseau avec son
-  adresse MAC et ses adresses IP. Le bouton d'agrandissement d'un disque l'agrandit : voir
-  [Agrandir un disque](#grow-disk).
+  adresse MAC et ses adresses IP. **Ajouter un disque…** ajoute un disque (voir
+  [Ajouter un disque](#add-disk)) ; le bouton d'agrandissement d'un disque l'agrandit (voir
+  [Agrandir un disque](#grow-disk)).
 - Les **Instantanés** de cette VM.
 - **Métriques** : graphiques CPU, mémoire, réseau et disque. Choisissez la période dans la carte. Si aucun
   Prometheus n'est trouvé, indiquez-le avec **modifier** (`namespace/service:port`).
 - **Événements** (environ la dernière heure, tels que conservés par le cluster) et **Conditions** : le premier
   endroit où regarder quand une VM ne démarre pas.
 
-### Changer le profil ou la taille
+### Changer la taille
 
-Sur la carte Calcul, **Modifier…** permet de choisir un autre **profil d'OS** et une autre **taille** : un type
-d'instance, ou pour une VM dimensionnée à la main (sans type d'instance), son nombre de **vCPU** et sa **mémoire**.
-KubeVirt applique le changement au prochain démarrage : cochez **Redémarrer <nom> maintenant** pour éteindre
-proprement l'invité et le relancer tout de suite. Les réglages écrits dans la VM elle-même (et non issus du profil)
-sont listés et restent inchangés.
+Sur la carte Calcul, **Modifier…** règle la **taille** de la VM : un autre type d'instance, ou pour une VM
+dimensionnée à la main (sans type d'instance), son nombre de **vCPU** et sa **mémoire**. KubeVirt applique le
+changement au prochain démarrage : cochez **Redémarrer <nom> maintenant** pour éteindre proprement l'invité et le
+relancer tout de suite. Le profil d'OS ne se change pas ici : il fixe le bus disque et le modèle de carte réseau,
+et un invité sans les pilotes correspondants ne démarrerait plus (pour Windows, voir [VM Windows](#windows)).
 
 Tant que la VM n'a pas redémarré, sa page affiche **En attente d'un redémarrage** avec ce qui a changé (par exemple
-*vCPU 8 → 12 · Mémoire 16 GiB → 32 GiB*) et un bouton **Redémarrer**, et la liste des VM la marque **Redémarrage
+*vCPU 8 → 12 · Mémoire 16 GiB → 32 GiB · Disque disk1 ajouté*) et un bouton **Redémarrer**, et la liste des VM la marque **Redémarrage
 requis**. Il en va de même des changements faits dans le YAML ou avec `kubectl`. Si le nœud n'a pas la place pour
 la nouvelle taille, la VM reste en attente après le redémarrage : réduisez la taille pour la démarrer.
 
@@ -259,6 +259,32 @@ périphérique du disque : sous Linux `growpart` puis `resize2fs` (ext4) ou `xfs
 **Gestion des disques → Étendre le volume**. Ubuntu et la plupart des images cloud agrandissent seules leur
 partition racine au démarrage.
 
+<a id="add-disk"></a>
+### Ajouter un disque
+
+Sur la page de la VM, **Disques → Ajouter un disque…** ajoute un disque à la VM :
+
+- **Nouveau disque vierge** : un nouveau PVC vide, de la taille, la classe de stockage et le mode de volume choisis
+  (Block est le plus rapide pour les VM). Il est nommé d'après la VM et le disque (`<vm>-disk1`) et reste quand le
+  disque est retiré de la VM.
+- **PVC existant** : un PVC qu'aucune VM ni aucun pod n'utilise, par exemple un disque gardé d'une VM supprimée.
+  Le PVC d'un DataVolume est attaché via son DataVolume. N'attachez pas une image dont d'autres VM sont clonées :
+  l'invité écrit dessus.
+
+Le **bus** est virtio par défaut (le plus rapide ; Linux a les pilotes), ou celui du profil d'OS quand la VM en a
+un (profils Windows : sata). Le disque reçoit son nom comme numéro de série : un invité Linux le trouve sous
+`/dev/disk/by-id/virtio-<nom>`, quel que soit son ordre.
+
+KubeVirt attache le disque au **prochain démarrage** de la VM : cochez **Redémarrer <nom> maintenant** pour la
+redémarrer tout de suite. D'ici là, sa page affiche **En attente d'un redémarrage**. (KorePilot ne branche pas de
+disque à chaud dans une VM en marche : il faudrait un bus SCSI, et KubeVirt 1.9 n'y arrive pas du tout dans les
+namespaces dont le ServiceAccount par défaut ne monte pas son jeton, comme le règlent les clusters durcis tels que
+le profil CIS de RKE2.)
+
+Un nouveau disque est vide : la fenêtre se termine par les commandes pour le formater et le monter dans un invité
+Linux. Sous Windows, ouvrez la **Gestion des disques**, initialisez le disque et créez un volume. Ajouter un
+disque demande le droit de modifier la VM et de créer des PVC, qu'ont les opérateurs de VM et les administrateurs.
+
 <a id="images"></a>
 ## Images
 
@@ -310,7 +336,7 @@ demandez à votre administrateur.
 <a id="sizes"></a>
 ## Tailles et profils
 
-Liste ce que proposent l'assistant et *Modifier…* :
+Liste ce que proposent l'assistant et *Modifier…* (les préférences, l'assistant seul) :
 
 - **Tailles** (instancetypes) : vCPU et mémoire, par série. Filtrez par série ou par nom.
 - **Préférences** (profils d'OS) : bus disque, modèle de carte réseau, firmware, et ressources minimales dont
@@ -396,9 +422,11 @@ sans elle, la page l'indique et ne montre que les services. La page se rafraîch
    de cloud-init).
 4. Dans Windows, lancez `virtio-win-guest-tools.exe` depuis le CD de pilotes (pilotes et agent invité), puis
    faites démarrer le pilote de disque virtio au boot : `sc.exe config viostor start= boot`.
-5. Sur la page de la VM, **Calcul → Modifier…** : passez au profil `.virtio`, plus rapide, et redémarrez. La
-   carte réseau devient un nouvel adaptateur : redéfinissez son IP statique. Si Windows s'arrête avec
-   `INACCESSIBLE_BOOT_DEVICE`, revenez au profil précédent.
+5. Passez la VM au profil `.virtio`, plus rapide, et redémarrez-la. La console ne change pas les profils d'OS
+   (un invité sans les pilotes ne démarrerait plus) : demandez à votre administrateur ou utilisez `kubectl` :
+   `kubectl patch vm <nom> -n <namespace> --type merge -p '{"spec":{"preference":{"name":"windows.2k25.virtio"}}}'`,
+   puis **Redémarrer** sur la page de la VM. La carte réseau devient un nouvel adaptateur : redéfinissez son IP
+   statique. Si Windows s'arrête avec `INACCESSIBLE_BOOT_DEVICE`, remettez le profil précédent de la même façon.
 
 La **Console** série reste vide tant qu'EMS n'est pas activé dans l'invité (`bcdedit /ems {current} on`) ; VNC
 fonctionne toujours.

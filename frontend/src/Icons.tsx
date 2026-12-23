@@ -126,5 +126,5 @@ export const IconFile = (p: P) => (
 );
 // Grow (a disk): arrows out of a corner
 export const IconGrow = (p: P) => (
-  <svg {...base(p)}><path d="M14 4h6v6" /><path d="M20 4l-7 7" /><path d="M10 20H4v-6" /><path d="M4 20l7-7" /></svg>
+  <svg {...base(p)}><ellipse cx="8.5" cy="6" rx="5.5" ry="2.5" /><path d="M3 6v12c0 1.38 2.46 2.5 5.5 2.5S14 19.38 14 18V6" /><path d="M3 12c0 1.38 2.46 2.5 5.5 2.5S14 13.38 14 12" /><path d="M19.5 20V4" /><path d="m16.5 7 3-3 3 3" /></svg>
 );
