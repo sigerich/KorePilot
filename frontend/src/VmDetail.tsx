@@ -12,6 +12,7 @@ import { AddDisk } from './DiskAdd';
 import { RemoveButton, RemoveDisk } from './DiskRemove';
 import { AddGpu, RemoveGpu, useDevices } from './Gpu';
 import { AddNic, RemoveNic } from './Nic';
+import { MigrationBanner } from './Migrate';
 import { GrowButton, GrowDisk } from './DiskResize';
 import { q } from './prom';
 import { age, bytes, Condition, fmtBytes, pendingRestart, RUN_STRATEGY_HELP, specNics, runStrategy, sizing, tone, vcpus, VM, VMI } from './vm';
@@ -308,6 +309,7 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
       {removingNic && <RemoveNic ctx={ctx} vm={vm} vmi={vmi} iface={removingNic} onClose={() => setRemovingNic(undefined)} onError={onError} />}
       {growing && <GrowDisk ctx={ctx} ns={ns} claim={growing.claim} disk={growing.disk} target={growing.target} running={!!vmi} onClose={() => setGrowing(undefined)} />}
       {askRestart && <Confirm def={restartDef} name={name} busy={restarting} onOk={restartNow} onCancel={() => setAskRestart(false)} />}
+      <MigrationBanner ctx={ctx} vm={vm} vmi={vmi} onError={onError} />
       {pending && (
         <div className="callout warn restart-banner">
           <span>

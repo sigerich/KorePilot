@@ -27,7 +27,7 @@ run: build
 	./korepilot $(ARGS)
 
 IMAGE ?= ghcr.io/sigerich/korepilot
-TAG   ?= 0.2.37
+TAG   ?= 0.2.38
 NS    ?= korepilot
 ENGINE ?= $(shell command -v podman || command -v docker)
 

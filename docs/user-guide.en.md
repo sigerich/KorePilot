@@ -64,7 +64,7 @@ running, and **⋯** for the rest. The same actions are on the VM page.
 | **Reboot guest** | Asks the operating system inside to reboot. Same node; the VM never stops. |
 | **Pause / Unpause** | Suspends the vCPUs. The VM keeps its memory but stops running and answering on the network until unpaused. |
 | **Freeze / Unfreeze filesystems** | Makes the guest flush and freeze its disks, for a consistent backup. Writes inside the guest wait until you unfreeze (automatic after 5 minutes). Needs the guest agent. |
-| **Migrate** | Moves the running VM to another node without stopping it. Only possible when the VM page shows *Live migration: Possible*. |
+| **Migrate** | Moves the running VM to another node without stopping it: see [Live migration](#migrate). Only possible when the VM page shows *Live migration: Possible*. |
 | **Take snapshot** | See [Snapshots](#snapshots). |
 | **View YAML** | Shows the VM's Kubernetes definition, with a copy button. |
 | **Delete VM** | Removes the VM and the disks it created. Disks you attached with *Use it directly* are kept. Cannot be undone. |
@@ -318,6 +318,37 @@ The bin on a NIC removes it. A bridged NIC is **unplugged live**: the guest lose
 leg goes at the next restart or migration, and KubeVirt then drops it from the VM (the card marks it **removed**
 meanwhile). Any other NIC (the pod network) goes at the next restart. The dialog warns before removing the VM's
 only NIC or its pod network. Both need the right to change the VM.
+
+<a id="migrate"></a>
+### Live migration
+
+**⋯ → Migrate** moves a running VM to another node without stopping it. KubeVirt copies the VM's memory while the
+VM keeps running, then pauses the VM for a moment to switch over. Disks that only the current node can reach, such
+as container disks or local volumes, are copied too, which takes longer. In the dialog you choose:
+
+- **Any node**: the scheduler picks the node.
+- **A specific node**: each node that can't take the VM is greyed out, with the reason: *Current node*,
+  *Cordoned*, *Not ready*, *KubeVirt doesn't run VMs there*, a node selector the node doesn't match, or a taint
+  the VM doesn't tolerate.
+
+The dialog refuses to start when:
+
+- the VM can't migrate (the *Live migration* line on its page says why);
+- a migration of the VM is already under way;
+- the cluster has a single node.
+
+While the VM moves, a banner on the VM page shows:
+
+- the source and target nodes, and the time elapsed;
+- the steps of the migration (queued, placing the target, preparing it, copying);
+- while the target pod waits to be scheduled, the scheduler's reason. KubeVirt gives up after 5 minutes by
+  default.
+
+**Cancel** stops the migration, and the VM stays where it was. Afterwards the banner gives the result (migrated,
+with the time it took; failed, with the reason; or cancelled) for 15 minutes, or until you close it.
+
+To migrate, you need the right to change the VM. To follow and cancel a migration, you need the right to see and
+delete VirtualMachineInstanceMigrations. KorePilot's VM roles include both.
 
 <a id="images"></a>
 ## Images

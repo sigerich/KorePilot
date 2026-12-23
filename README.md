@@ -41,6 +41,9 @@ It is also built into the app: **Help** in the sidebar, or the **?** next to a p
   free cards are counted per node, the VM's own included.
 - **NICs**: add one (a Multus network, bridged, or the pod network) and remove one; a live migration or a restart
   plugs a new one in (KubeVirt needs one of them), a bridged one is unplugged live.
+- **Live migration**: move a running VM to a node you pick, or to any node; nodes that can't take it say why. The
+  VM page follows the migration step by step (with the scheduler's reason while the target waits) and can cancel
+  it; the result stays shown afterwards.
 - **GPUs and host devices**: shown on the VM list (`GPU L40S`), the VM page, and per node (cards held by VMs out of
   the node's total).
 - **Storage**: DataVolumes with import progress and importer errors; click one to see its events and those of
@@ -117,7 +120,7 @@ permissions of its own (unless [password sign-in](#password-sign-in) is on); it 
 the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.37      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.38      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -132,7 +135,7 @@ The chart is also published as an OCI artifact, so a cluster can be installed wi
 [docs/install.md](docs/install.md)):
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.37 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.38 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -382,6 +385,7 @@ Outside a cluster: `-s3-endpoint`, `-s3-bucket`, `-s3-prefix`, `-s3-region`, and
 | `frontend/src/Storage.tsx`, `Images.tsx`, `images.ts` | DataVolumes and PVCs tabs, image store |
 | `frontend/src/DiskAdd.tsx`, `DiskRemove.tsx`, `DiskResize.tsx` | add, remove and grow a VM's disks |
 | `frontend/src/Nic.tsx`, `Gpu.tsx` | add and remove a VM's NICs and GPUs |
+| `frontend/src/Migrate.tsx` | the Migrate dialog, and the VM page's migration banner (progress, cancel, result) |
 | `frontend/src/Artifacts.tsx`, `artifacts.ts` | the Artifacts page: folders, uploads, the `curl` hint |
 | `frontend/src/Snapshots.tsx` | snapshots and restores |
 | `frontend/src/Nodes.tsx`, `Network.tsx` | nodes, network objects |

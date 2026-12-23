@@ -65,7 +65,7 @@ elle tourne, et **⋯** pour le reste. Les mêmes actions sont sur la page de la
 | **Redémarrer l'invité** | Demande au système d'exploitation de redémarrer. Même nœud ; la VM ne s'arrête pas. |
 | **Suspendre / Reprendre** | Suspend les vCPU. La VM garde sa mémoire mais ne tourne plus et ne répond plus sur le réseau jusqu'à la reprise. |
 | **Geler / Dégeler les systèmes de fichiers** | L'invité vide ses caches et gèle ses disques, pour une sauvegarde cohérente. Les écritures dans l'invité attendent le dégel (automatique après 5 minutes). Nécessite l'agent invité. |
-| **Migrer** | Déplace la VM en marche vers un autre nœud sans l'arrêter. Possible seulement si la page de la VM indique *Migration à chaud : Possible*. |
+| **Migrer** | Déplace la VM en marche vers un autre nœud sans l'arrêter : voir [Migration à chaud](#migrate). Possible seulement si la page de la VM indique *Migration à chaud : Possible*. |
 | **Prendre un snapshot** | Voir [Snapshots](#snapshots). |
 | **Voir le YAML** | Affiche la définition Kubernetes de la VM, avec un bouton pour la copier. |
 | **Supprimer la VM** | Supprime la VM et les disques qu'elle a créés. Les disques attachés avec *L'utiliser directement* sont conservés. Irréversible. |
@@ -343,6 +343,38 @@ suite, la branche réseau du pod part au prochain redémarrage ou à la prochain
 de la VM (la carte l'indique **retirée** entre-temps). Toute autre interface (le réseau du pod) part au prochain
 redémarrage. La fenêtre prévient avant de retirer la seule interface de la VM ou son réseau du pod. Les deux
 demandent le droit de modifier la VM.
+
+<a id="migrate"></a>
+### Migration à chaud
+
+**⋯ → Migrer** déplace une VM en marche vers un autre nœud sans l'arrêter. KubeVirt copie la mémoire de la VM
+pendant qu'elle tourne, puis met la VM en pause un instant pour basculer. Les disques que seul le nœud actuel peut
+atteindre, comme les disques conteneur ou les volumes locaux, sont copiés aussi, ce qui prend plus de temps. Dans
+la fenêtre, vous choisissez :
+
+- **N'importe quel nœud** : l'ordonnanceur choisit le nœud.
+- **Un nœud précis** : chaque nœud qui ne peut pas recevoir la VM est grisé, avec la raison : *Nœud actuel*,
+  *Cordonné*, *Pas prêt*, *KubeVirt n'y fait pas tourner de VM*, un sélecteur de nœud que le nœud ne satisfait
+  pas, ou un taint que la VM ne tolère pas.
+
+La fenêtre refuse de lancer la migration quand :
+
+- la VM ne peut pas migrer (la ligne *Migration à chaud* de sa page dit pourquoi) ;
+- une migration de la VM est déjà en cours ;
+- le cluster n'a qu'un seul nœud.
+
+Pendant le déplacement, un bandeau sur la page de la VM montre :
+
+- les nœuds source et cible, et le temps écoulé ;
+- les étapes de la migration (en file, placement de la cible, préparation, copie) ;
+- tant que le pod cible attend d'être placé, la raison donnée par l'ordonnanceur. KubeVirt abandonne au bout de
+  5 minutes par défaut.
+
+**Annuler** arrête la migration, et la VM reste où elle était. Ensuite, le bandeau donne le résultat (migrée, avec
+la durée ; échouée, avec la raison ; ou annulée) pendant 15 minutes, ou jusqu'à ce que vous le fermiez.
+
+Pour migrer, il faut le droit de modifier la VM. Pour suivre et annuler une migration, il faut le droit de voir et
+de supprimer les VirtualMachineInstanceMigrations. Les rôles VM de KorePilot donnent les deux.
 
 <a id="images"></a>
 ## Images

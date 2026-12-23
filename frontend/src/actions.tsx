@@ -8,6 +8,7 @@ import {
 import { k8s } from './k8s';
 import { VM, VMI } from './vm';
 import { t } from './i18n';
+import { MigrateDialog } from './Migrate';
 
 export type TermKind = 'vnc' | 'serial';
 
@@ -18,6 +19,7 @@ export type VmState = {
   frozen: boolean;
   agent: boolean;
   stopping: boolean;
+  migrating: boolean;
   migratable?: { ok: boolean; why?: string };
 };
 
@@ -33,6 +35,7 @@ export function vmState(vm: VM, vmi?: VMI): VmState {
     frozen: (vmi?.status as any)?.fsFreezeStatus === 'frozen',
     agent: c('AgentConnected')?.status === 'True',
     stopping: st === 'Stopping' || st === 'Terminating',
+    migrating: st === 'Migrating' || (!!vmi?.status?.migrationState?.startTimestamp && !vmi.status.migrationState.endTimestamp),
     migratable: lm && { ok: lm.status === 'True', why: lm.message },
   };
 }
@@ -91,10 +94,10 @@ export const ACTIONS: Def[] = [
   },
   { key: 'unfreeze', label: 'Unfreeze filesystems', icon: IconSnow, on: 'vmi', sub: 'unfreeze', show: (s) => s.frozen },
   {
+    // Opens MigrateDialog (a target node), not a confirmation.
     key: 'migrate', label: 'Migrate', icon: IconMove, on: 'vm', sub: 'migrate',
-    confirm: (n) => t('Live-migrate {n} to another node? It keeps running during the move.', { n }),
     show: (s) => s.running && !s.paused,
-    disabled: (s) => (s.migratable && !s.migratable.ok ? s.migratable.why ?? t('Not live-migratable') : undefined),
+    disabled: (s) => (s.migrating ? t('Already migrating') : s.migratable && !s.migratable.ok ? s.migratable.why ?? t('Not live-migratable') : undefined),
   },
   {
     key: 'delete', label: 'Delete VM', icon: IconTrash, on: 'delete', danger: true,
@@ -151,6 +154,7 @@ export function VmActions({ ctx, vm, vmi, onTerm, onYaml, onError, onDeleted, on
 }) {
   const s = vmState(vm, vmi);
   const [ask, setAsk] = useState<Def>();
+  const [migrate, setMigrate] = useState(false);
   const [busy, setBusy] = useState<string>();
   const [menu, setMenu] = useState(false);
   const [pos, setPos] = useState<CSSProperties>();
@@ -187,7 +191,7 @@ export function VmActions({ ctx, vm, vmi, onTerm, onYaml, onError, onDeleted, on
   };
   const trigger = (a: Def) => {
     setMenu(false);
-    a.confirm ? setAsk(a) : exec(a);
+    a.key === 'migrate' ? setMigrate(true) : a.confirm ? setAsk(a) : exec(a);
   };
 
   const avail = ACTIONS.filter((a) => a.show(s));
@@ -256,6 +260,7 @@ export function VmActions({ ctx, vm, vmi, onTerm, onYaml, onError, onDeleted, on
           </div>
         )}
       </div>
+      {migrate && <MigrateDialog ctx={ctx} vm={vm} vmi={vmi} onClose={() => setMigrate(false)} onError={onError} />}
       {ask && <Confirm def={ask} name={vm.metadata.name} busy={!!busy} onOk={() => exec(ask)} onCancel={() => setAsk(undefined)} />}
     </>
   );

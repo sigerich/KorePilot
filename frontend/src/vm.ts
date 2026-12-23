@@ -42,7 +42,10 @@ export type VMI = KObj<
     qosClass?: string;
     launcherContainerImageVersion?: string;
     migrationMethod?: string;
-    migrationState?: { completed?: boolean; failed?: boolean; startTimestamp?: string; endTimestamp?: string; targetNode?: string; sourceNode?: string };
+    migrationState?: {
+      completed?: boolean; failed?: boolean; startTimestamp?: string; endTimestamp?: string; targetNode?: string; sourceNode?: string;
+      migrationUid?: string; mode?: string; failureReason?: string; abortRequested?: boolean; abortStatus?: string;
+    };
     phaseTransitionTimestamps?: { phase: string; phaseTransitionTimestamp: string }[];
     volumeStatus?: {
       name: string;

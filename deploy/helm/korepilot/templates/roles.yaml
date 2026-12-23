@@ -16,6 +16,10 @@ rules:
   - apiGroups: [kubevirt.io]
     resources: [virtualmachines, virtualmachineinstances]
     verbs: [get, list, watch, create, update, patch, delete]
+  # Follow a migration (the migrate subresource below starts it) and cancel it by deleting it.
+  - apiGroups: [kubevirt.io]
+    resources: [virtualmachineinstancemigrations]
+    verbs: [get, list, watch, delete]
   - apiGroups: [subresources.kubevirt.io]
     resources:
       - virtualmachines/start
@@ -93,7 +97,7 @@ metadata:
   labels: {{- include "korepilot.labels" . | nindent 4 }}
 rules:
   - apiGroups: [kubevirt.io]
-    resources: [virtualmachines, virtualmachineinstances]
+    resources: [virtualmachines, virtualmachineinstances, virtualmachineinstancemigrations]
     verbs: [get, list, watch]
   - apiGroups: [subresources.kubevirt.io]
     resources: [virtualmachineinstances/guestosinfo, virtualmachineinstances/userlist]
