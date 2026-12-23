@@ -704,3 +704,5 @@ button.chip { border: 0; cursor: pointer; }
 td.col-actions { white-space: nowrap; }
 .inline-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); cursor: pointer; }
 .inline-check input { accent-color: var(--accent); margin: 0; }
+.card-extras { display: inline-flex; align-items: center; gap: 12px; }
+.nic-how { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }

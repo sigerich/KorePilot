@@ -97,6 +97,7 @@ Open a VM from the list to see everything about it, in cards:
 - **Disks** and **Network**: each disk with its source and size; each network interface with its MAC and IP
   addresses. **Add disk…** adds a disk (see [Add a disk](#add-disk)); on a disk, the grow button makes it bigger
   (see [Grow a disk](#grow-disk)) and the bin takes it out of the VM (see [Remove a disk](#remove-disk)).
+  **Add NIC…** adds a network interface, and the bin on one removes it (see [Network interfaces](#add-nic)).
 - **Snapshots** of this VM.
 - **Metrics**: CPU, memory, network and disk charts. Pick the time range in the card. If no Prometheus is found,
   set it with **change** (`namespace/service:port`).
@@ -284,6 +285,24 @@ As when adding one, KubeVirt applies it at the VM's **next start**: tick **Resta
 until then the VM page shows **Waiting for a restart**. The dialog warns when the VM boots from the disk (it
 won't start without it) and when it is the cloud-init disk. Removing a disk needs the right to change the VM;
 deleting it, the right to delete PVCs or DataVolumes.
+
+<a id="add-nic"></a>
+### Network interfaces
+
+On the VM page, **Network → Add NIC…** adds a network interface: bridged to one of the namespace's
+NetworkAttachmentDefinitions (Multus), or the pod network (NAT behind the pod's IP) if the VM doesn't have it. The
+next free MAC is suggested, as in the wizard; the model is virtio, or the OS profile's.
+
+KubeVirt plugs a NIC into a running VM only by moving it to a new pod: in place where Multus' dynamic networks
+controller runs, otherwise through a **live migration** to another node. The dialog offers **Migrate now** when
+the VM can move; otherwise (one node, or a VM that can't migrate) the NIC comes at the **next restart**, with
+**Restart now** or **Later**. Until it is in the guest, the Network card marks it **pending**. The guest then has
+to configure it: the dialog ends with a netplan file for Ubuntu (static address, or DHCP), matched on the MAC.
+
+The bin on a NIC removes it. A bridged NIC is **unplugged live**: the guest loses it at once, the pod's network
+leg goes at the next restart or migration, and KubeVirt then drops it from the VM (the card marks it **removed**
+meanwhile). Any other NIC (the pod network) goes at the next restart. The dialog warns before removing the VM's
+only NIC or its pod network. Both need the right to change the VM.
 
 <a id="images"></a>
 ## Images

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
-import { IconChevron } from './Icons';
+import { IconChevron, IconTrash } from './Icons';
 import { ACTIONS, Confirm, runAction, TermKind, VmActions } from './actions';
 import { k8s, R, useCan } from './k8s';
 import { IconCamera } from './Icons';
@@ -10,6 +10,7 @@ import { MetricsCard } from './Metrics';
 import { ChangeSize } from './VmSize';
 import { AddDisk } from './DiskAdd';
 import { RemoveButton, RemoveDisk } from './DiskRemove';
+import { AddNic, RemoveNic } from './Nic';
 import { GrowButton, GrowDisk } from './DiskResize';
 import { q } from './prom';
 import { age, bytes, Condition, devicesOf, fmtBytes, pendingRestart, RUN_STRATEGY_HELP, runStrategy, sizing, tone, vcpus, VM, VMI } from './vm';
@@ -151,6 +152,8 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
   const [growing, setGrowing] = useState<{ claim: string; disk: string; target?: string }>();
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<string>();
+  const [addingNic, setAddingNic] = useState(false);
+  const [removingNic, setRemovingNic] = useState<string>();
   const canPatch = useCan(ctx, ns, 'patch', R.vms, name);
   // Changes that wait for a restart (Change…, the YAML, kubectl), with a button to restart now.
   const pending = pendingRestart(vm, vmi);
@@ -181,10 +184,28 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
     ? `UEFI${dom.firmware.bootloader.efi.secureBoot === false ? '' : ' · Secure Boot'}`
     : dom.firmware?.bootloader?.bios ? 'BIOS' : undefined;
 
-  // Interfaces: the ones declared in the VM spec first; guest-only ones (cilium, lxc…) behind a toggle.
+  // Interfaces: the VM spec's, joined with what the running instance reports by name; then the instance's named
+  // ones the spec no longer has (removed, waiting for a restart); guest-only ones (cilium, lxc…) behind a toggle.
   const ifaces = vmi?.status?.interfaces ?? [];
-  const declared = ifaces.filter((i) => i.name);
   const extra = ifaces.filter((i) => !i.name);
+  const specIfaces: any[] = dom.devices?.interfaces ?? [];
+  const nets: any[] = tpl.networks ?? [];
+  const nicRows = [
+    ...specIfaces.filter((x) => x.state !== 'absent').map((x) => {
+      const st = ifaces.find((i) => i.name === x.name);
+      const n = nets.find((y) => y.name === x.name);
+      return {
+        key: x.name as string, spec: true, st,
+        net: n?.pod ? t('pod network') : n?.multus ? n.multus.networkName : '—',
+        mac: st?.mac ?? x.macAddress,
+        // in the spec but not in the guest yet
+        pending: !!vmi && !(st?.infoSource ?? '').includes('domain') && ifaces.some((i) => (i.infoSource ?? '').includes('domain')),
+      };
+    }),
+    ...ifaces.filter((i) => i.name && !specIfaces.some((x) => x.name === i.name && x.state !== 'absent')).map((i) => ({
+      key: i.name!, spec: false, st: i, net: '', mac: i.mac, pending: false,
+    })),
+  ];
 
   // Disks: spec disks joined with their volume source and the live volume status.
   const vols: any[] = tpl.volumes ?? [];
@@ -257,6 +278,8 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
       {changing && <ChangeSize ctx={ctx} vm={vm} vmi={vmi} running={!!vmi} onClose={() => setChanging(false)} onError={onError} />}
       {adding && <AddDisk ctx={ctx} vm={vm} vms={vms} running={!!vmi} onClose={() => setAdding(false)} onError={onError} />}
       {removing && <RemoveDisk ctx={ctx} vm={vm} vms={vms} disk={removing} running={!!vmi} onClose={() => setRemoving(undefined)} onError={onError} />}
+      {addingNic && <AddNic ctx={ctx} vm={vm} vmi={vmi} vms={vms} onClose={() => setAddingNic(false)} onError={onError} />}
+      {removingNic && <RemoveNic ctx={ctx} vm={vm} vmi={vmi} iface={removingNic} onClose={() => setRemovingNic(undefined)} onError={onError} />}
       {growing && <GrowDisk ctx={ctx} ns={ns} claim={growing.claim} disk={growing.disk} target={growing.target} running={!!vmi} onClose={() => setGrowing(undefined)} />}
       {askRestart && <Confirm def={restartDef} name={name} busy={restarting} onOk={restartNow} onCancel={() => setAskRestart(false)} />}
       {pending && (
@@ -369,32 +392,54 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
 
         <Card
           title={t('Network')}
-          extra={extra.length > 0 && (
-            <button className="linkish" onClick={() => setAllIfaces(!allIfaces)}>
-              {t(allIfaces
-                ? extra.length === 1 ? 'Hide {n} guest-only interface' : 'Hide {n} guest-only interfaces'
-                : extra.length === 1 ? 'Show {n} guest-only interface' : 'Show {n} guest-only interfaces', { n: extra.length })}
-            </button>
-          )}
+          full
+          extra={
+            <span className="card-extras">
+              {extra.length > 0 && (
+                <button className="linkish" onClick={() => setAllIfaces(!allIfaces)}>
+                  {t(allIfaces
+                    ? extra.length === 1 ? 'Hide {n} guest-only interface' : 'Hide {n} guest-only interfaces'
+                    : extra.length === 1 ? 'Show {n} guest-only interface' : 'Show {n} guest-only interfaces', { n: extra.length })}
+                </button>
+              )}
+              {canPatch && <button className="btn btn-sm" onClick={() => setAddingNic(true)} title={t('Add a network interface')}>{t('Add NIC…')}</button>}
+            </span>
+          }
         >
-          {!ifaces.length ? (
-            <KV rows={(tpl.networks ?? []).map((n: any) => [n.name, n.pod ? t('pod network') : n.multus ? `multus · ${n.multus.networkName}` : '—'])} />
-          ) : (
-            <table className="mini">
-              <thead><tr><th>{t('Name')}</th><th>{t('Guest NIC')}</th><th>{t('IP addresses')}</th><th>MAC</th><th>{t('Link')}</th></tr></thead>
-              <tbody>
-                {[...declared, ...(allIfaces ? extra : [])].map((i, k) => (
-                  <tr key={k}>
-                    <td>{i.name ?? <span className="muted">—</span>}</td>
-                    <td className="mono">{i.interfaceName}</td>
-                    <td className="mono wrap">{(i.ipAddresses ?? (i.ipAddress ? [i.ipAddress] : [])).join('\n')}</td>
-                    <td className="mono muted">{i.mac}</td>
-                    <td>{i.linkState && <span className={`pill ${i.linkState === 'up' ? 'live' : 'down'}`}>{i.linkState}</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          <table className="mini">
+            <thead><tr><th>{t('Name')}</th><th>{t('Network')}</th><th>{t('Guest NIC')}</th><th>{t('IP addresses')}</th><th>MAC</th><th>{t('Link')}</th><th className="col-actions" /></tr></thead>
+            <tbody>
+              {nicRows.map((r) => (
+                <tr key={r.key}>
+                  <td>{r.key}</td>
+                  <td className="muted">{r.net}</td>
+                  <td className="mono">{r.st?.interfaceName}</td>
+                  <td className="mono wrap">{(r.st?.ipAddresses ?? (r.st?.ipAddress ? [r.st.ipAddress] : [])).join('\n')}</td>
+                  <td className="mono muted">{r.mac}</td>
+                  <td>
+                    {!r.spec ? <span className="pill warn" title={t('Out of the VM; the running instance still has it until a restart')}>{t('removed')}</span>
+                      : r.pending ? <span className="pill warn" title={t('In the VM, not in the guest yet: it comes with a restart or a migration')}>{t('pending')}</span>
+                      : r.st?.linkState && <span className={`pill ${r.st.linkState === 'up' ? 'live' : 'down'}`}>{r.st.linkState}</span>}
+                  </td>
+                  <td className="col-actions">
+                    {r.spec && canPatch && <button className="icon-btn danger" title={t('Remove NIC')} onClick={() => setRemovingNic(r.key)}><IconTrash /></button>}
+                  </td>
+                </tr>
+              ))}
+              {allIfaces && extra.map((i, k) => (
+                <tr key={`x${k}`}>
+                  <td className="muted">—</td>
+                  <td />
+                  <td className="mono">{i.interfaceName}</td>
+                  <td className="mono wrap">{(i.ipAddresses ?? (i.ipAddress ? [i.ipAddress] : [])).join('\n')}</td>
+                  <td className="mono muted">{i.mac}</td>
+                  <td>{i.linkState && <span className={`pill ${i.linkState === 'up' ? 'live' : 'down'}`}>{i.linkState}</span>}</td>
+                  <td />
+                </tr>
+              ))}
+              {!nicRows.length && <tr><td colSpan={7} className="muted">{t('No network interfaces.')}</td></tr>}
+            </tbody>
+          </table>
         </Card>
 
         <MetricsCard

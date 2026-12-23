@@ -98,6 +98,8 @@ Ouvrez une VM depuis la liste pour tout voir d'elle, en cartes :
   adresse MAC et ses adresses IP. **Ajouter un disque…** ajoute un disque (voir
   [Ajouter un disque](#add-disk)) ; sur un disque, le bouton d'agrandissement l'agrandit (voir
   [Agrandir un disque](#grow-disk)) et la corbeille le retire de la VM (voir [Retirer un disque](#remove-disk)).
+  **Ajouter une carte réseau…** ajoute une interface réseau, et la corbeille d'une interface la retire (voir
+  [Interfaces réseau](#add-nic)).
 - Les **Instantanés** de cette VM.
 - **Métriques** : graphiques CPU, mémoire, réseau et disque. Choisissez la période dans la carte. Si aucun
   Prometheus n'est trouvé, indiquez-le avec **modifier** (`namespace/service:port`).
@@ -305,6 +307,26 @@ maintenant** pour redémarrer tout de suite ; d'ici là, la page de la VM affich
 La fenêtre prévient quand la VM démarre sur ce disque (elle ne démarrera plus sans lui) et quand c'est le disque
 cloud-init. Retirer un disque demande le droit de modifier la VM ; le supprimer, celui de supprimer les PVC ou les
 DataVolumes.
+
+<a id="add-nic"></a>
+### Interfaces réseau
+
+Sur la page de la VM, **Réseau → Ajouter une carte réseau…** ajoute une interface : pontée sur une des
+NetworkAttachmentDefinitions du namespace (Multus), ou le réseau du pod (NAT derrière l'IP du pod) si la VM ne l'a
+pas. La MAC libre suivante est proposée, comme dans l'assistant ; le modèle est virtio, ou celui du profil d'OS.
+
+KubeVirt ne branche une carte réseau dans une VM en marche qu'en la déplaçant dans un nouveau pod : sur place là où
+tourne le contrôleur de réseaux dynamiques de Multus, sinon par une **migration à chaud** vers un autre nœud. La
+fenêtre propose **Migrer maintenant** quand la VM peut bouger ; sinon (un seul nœud, ou une VM non migrable) la
+carte arrive au **prochain redémarrage**, avec **Redémarrer maintenant** ou **Plus tard**. Tant qu'elle n'est pas
+dans l'invité, la carte Réseau l'indique **en attente**. L'invité doit ensuite la configurer : la fenêtre se termine
+par un fichier netplan pour Ubuntu (adresse statique, ou DHCP), associé à la MAC.
+
+La corbeille d'une interface la retire. Une interface pontée est **débranchée à chaud** : l'invité la perd tout de
+suite, la branche réseau du pod part au prochain redémarrage ou à la prochaine migration, puis KubeVirt la retire
+de la VM (la carte l'indique **retirée** entre-temps). Toute autre interface (le réseau du pod) part au prochain
+redémarrage. La fenêtre prévient avant de retirer la seule interface de la VM ou son réseau du pod. Les deux
+demandent le droit de modifier la VM.
 
 <a id="images"></a>
 ## Images

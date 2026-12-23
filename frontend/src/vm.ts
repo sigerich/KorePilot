@@ -176,8 +176,19 @@ export function pendingRestart(v: VM, vmi?: VMI) {
     .filter((x: any) => x.persistentVolumeClaim?.hotpluggable || x.dataVolume?.hotpluggable).map((x: any) => x.name));
   vmDisks.forEach((d) => !vmiDisks.has(d) && items.push(t('Disk {name} added', { name: d })));
   vmiDisks.forEach((d) => !vmDisks.has(d) && !hot.has(d) && items.push(t('Disk {name} removed', { name: d })));
+  // NICs: the spec's (but those being unplugged) against what the guest has, once the instance reports its devices.
+  const st = vmi.status?.interfaces ?? [];
+  if (st.some((i) => (i.infoSource ?? '').includes('domain'))) {
+    const inGuest = new Set(st.filter((i) => i.name && (i.infoSource ?? '').includes('domain')).map((i) => i.name!));
+    const wantNics = ((v.spec?.template?.spec?.domain?.devices?.interfaces ?? []) as any[]).filter((x) => x.state !== 'absent').map((x) => x.name as string);
+    wantNics.forEach((n) => !inGuest.has(n) && items.push(t('NIC {name} added', { name: n })));
+    inGuest.forEach((n) => !wantNics.includes(n) && items.push(t('NIC {name} removed', { name: n })));
+  }
   const c = v.status?.conditions?.find((x) => x.type === 'RestartRequired' && x.status === 'True');
-  return items.length || c ? { items, message: c?.message } : undefined;
+  // KubeVirt changed the running instance, but the pod needs a migration (or a restart) to follow: plugged NICs…
+  const m = v.status?.conditions?.find((x) => x.type === 'MigrationRequired' && x.status === 'True');
+  const message = c?.message || (m ? t('the pod follows at the next restart or live migration') : undefined);
+  return items.length || c || m ? { items, message } : undefined;
 }
 
 /** "16Gi", "1536Mi" from GiB. */
