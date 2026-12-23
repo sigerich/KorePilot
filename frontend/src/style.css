@@ -702,3 +702,5 @@ td.col-actions { white-space: nowrap; }
 button.chip { border: 0; cursor: pointer; }
 .add-disk-mode { margin-bottom: 12px; }
 td.col-actions { white-space: nowrap; }
+.inline-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.inline-check input { accent-color: var(--accent); margin: 0; }

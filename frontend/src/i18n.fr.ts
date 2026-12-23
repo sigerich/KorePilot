@@ -786,6 +786,8 @@ export const fr: Record<string, string> = {
   'Restarting failed: {err}. Use Restart on the VM page.': 'Le redémarrage a échoué : {err}. Utilisez Redémarrer sur la page de la VM.',
   // ---- serial console (Serial.tsx)
   'Fit to window': 'Ajuster à la fenêtre',
+  'Auto-fit': 'Ajustement auto',
+  'At a shell prompt, tell the guest the window size by itself (again after a resize)': 'À une invite de shell, donner de lui-même la taille de la fenêtre à l’invité (de nouveau après un redimensionnement)',
   'Types "stty rows {r} cols {c}" in the guest, so its shell uses the whole window. Use it at a shell prompt, after logging in; again after resizing the window.': 'Tape « stty rows {r} cols {c} » dans l’invité, pour que son shell utilise toute la fenêtre. À utiliser à une invite de shell, après la connexion ; de nouveau après avoir redimensionné la fenêtre.',
   // ---- passed-through devices
   'Host device': 'Périphérique hôte',

@@ -123,9 +123,10 @@ When a VM is running, two consoles are available, from the list or the VM page:
 
 - **Console**: the **serial** console, a text terminal. Fast and easy to copy from; Linux cloud images use it.
   Windows shows nothing there unless EMS is turned on in the guest (see [Windows VMs](#windows)). A serial line
-  doesn't tell the guest the window's size, so its shell assumes 80 columns and long lines wrap over themselves:
-  once logged in, click **Fit to window**, which types `stty rows … cols …` for the window's current size (again
-  after resizing it).
+  doesn't tell the guest the window's size, so its shell assumes 80 columns and long lines wrap over themselves.
+  With **Auto-fit** (on by default), the console types ` stty rows … cols …` itself as soon as a shell prompt
+  shows, and again after you resize the window; the leading space keeps it out of bash's history. **Fit to
+  window** does it by hand, for a prompt the console doesn't recognize (one not ending in `$` or `#`).
 - **VNC**: the **graphical** screen, with keyboard and mouse. Works with every OS, including during boot and
   installation.
 

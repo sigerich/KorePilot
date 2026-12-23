@@ -125,9 +125,10 @@ Quand une VM tourne, deux consoles sont disponibles, depuis la liste ou la page 
 - **Console** : la console **série**, un terminal texte. Rapide, et facile à copier ; les images cloud Linux
   l'utilisent. Windows n'y affiche rien tant qu'EMS n'est pas activé dans l'invité (voir
   [VM Windows](#windows)). Une ligne série ne transmet pas la taille de la fenêtre à l'invité : son shell suppose
-  80 colonnes et les longues lignes se replient sur elles-mêmes. Une fois connecté, cliquez **Ajuster à la
-  fenêtre**, qui tape `stty rows … cols …` pour la taille actuelle de la fenêtre (de nouveau après l'avoir
-  redimensionnée).
+  80 colonnes et les longues lignes se replient sur elles-mêmes. Avec **Ajustement auto** (actif par défaut), la
+  console tape elle-même ` stty rows … cols …` dès qu'une invite de shell s'affiche, et de nouveau après un
+  redimensionnement de la fenêtre ; l'espace initial le garde hors de l'historique de bash. **Ajuster à la
+  fenêtre** le fait à la main, pour une invite que la console ne reconnaît pas (qui ne finit pas par `$` ou `#`).
 - **VNC** : l'écran **graphique**, avec clavier et souris. Fonctionne avec tous les OS, y compris pendant le
   démarrage et l'installation.
 
