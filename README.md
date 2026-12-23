@@ -120,7 +120,7 @@ permissions of its own (unless [password sign-in](#password-sign-in) is on); it 
 the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.38      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.39      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -135,7 +135,7 @@ The chart is also published as an OCI artifact, so a cluster can be installed wi
 [docs/install.md](docs/install.md)):
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.38 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.39 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -301,6 +301,20 @@ UI's own address: antivirus databases, CVE feeds, installers.
 `If-Modified-Since`, and are written to a temp file and renamed when complete. They are never served as HTML or
 script (`application/octet-stream` for those, `nosniff`, a `sandbox` CSP).
 
+The page tells what some files are, reading them in the background, one at a time, cached until the file
+changes (`GET /api/artifacts/<path>?info=1`, `backend/artinfo.go`):
+
+- **ClamAV** `.cvd` / `.cld` / `.cud`: database, version, signatures, build date (with a warning once `daily` is
+  older than the 7 days clamd tolerates), and the `.cvd`'s own MD5 checked;
+- **Trivy** `db.tar.gz` / `javadb.tar.gz` (as `oras pull` gets them) and `metadata.json`: schema, update time, next
+  update;
+- **Suricata** `.rules` files and rule archives (ET Open's `emerging.rules.tar.gz`): rules enabled and disabled, the
+  newest rule update, and a `version.txt`;
+- any of these with a `<name>.md5` next to it is checked against it.
+
+A folder holding them shows how clients use it: the `freshclam.conf` lines (`PrivateMirror`), the commands that
+unpack a Trivy database into Trivy's cache, `suricata-update --url`.
+
 `/artifacts/` serves `GET` / `HEAD` only; uploads go through `/api/artifacts`. Serving them on the UI's origin
 is safe because no artifact is ever rendered by a browser, and the session cookie is `HttpOnly` and
 `SameSite=Strict`.
@@ -374,6 +388,7 @@ Outside a cluster: `-s3-endpoint`, `-s3-bucket`, `-s3-prefix`, `-s3-region`, and
 | `backend/accounts.go` | tenant accounts: the namespace a user sees, password sign-in (email or account, bcrypt, lockout, TokenRequest), `korepilot hash-password` |
 | `backend/images.go` | image store: list / upload / delete API and the importer file server |
 | `backend/artifacts.go` | artifact store: folders, list / upload / delete API, the public file server and its listings |
+| `backend/artinfo.go` | what an artifact is: ClamAV, Trivy and Suricata files, MD5 checks |
 | `backend/blobs.go` | where both stores keep their files: a directory (PVC) |
 | `backend/s3blobs.go` | … or an S3 bucket (AWS SDK), with its keys read from a Secret |
 | `frontend/src/k8s.ts` | `k8s()` fetch, `useWatchList()` = LIST + streaming WATCH into the React Query cache (410 → relist), 401 → sign-in |

@@ -724,3 +724,11 @@ td.col-actions { white-space: nowrap; }
 .mig-steps li.done { color: var(--fg-2); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
 .mig-steps li.done::before { content: '✓ '; color: var(--ok); }
 .mig-steps li.now { color: var(--fg); border-color: var(--warn); font-weight: 600; }
+
+/* Artifacts: what a file is (Artifacts.tsx InfoLine), and how clients use the folder (UseNotice). */
+.art-info { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0 0 26px; }
+.art-info .chip { font-size: 11px; }
+.art-use { display: flex; flex-direction: column; gap: 8px; }
+.art-use p { margin: 0; }
+.art-use .script-line { margin-top: 4px; }
+.art-use code { white-space: pre-wrap; word-break: break-all; }

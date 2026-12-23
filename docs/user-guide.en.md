@@ -391,6 +391,23 @@ images, they live in folders.
   curl -fT daily.cvd -H "Authorization: Bearer $TOKEN" "https://<KorePilot>/api/artifacts/clamav/daily.cvd?overwrite=1"
   ```
 
+The page tells what some files are, under their name:
+
+- **ClamAV** databases (`main.cvd`, `daily.cvd`, `bytecode.cvd`, and `.cld`): version, signatures, build date, and
+  whether the file is intact (its MD5). A `daily` older than 7 days is marked **outdated**: clamd warns about it.
+- **Trivy** databases: `db.tar.gz` and `javadb.tar.gz` as `oras pull` gets them from `ghcr.io/aquasecurity/trivy-db:2`
+  and `trivy-java-db:1`, or a `metadata.json`. You see the schema, when the database was updated, its size unpacked,
+  and when the next one is due. Once a newer database is published, Trivy needs `--skip-db-update` to use this one.
+- **Suricata** rules: a `.rules` file, or an archive of them such as ET Open's `emerging.rules.tar.gz`. You see the
+  rules enabled and disabled, how many rule files there are, and the date of the newest rule update. A `version.txt`
+  shows its number (ET Open's ruleset revision).
+- A file with a `<name>.md5` next to it (as ET Open publishes) is checked against it: **MD5 OK**, or **MD5
+  mismatch** when the file is damaged or incomplete.
+
+Big archives take a few seconds to read (*Reading…*). A folder holding such files also shows how clients use it:
+the `freshclam.conf` lines for ClamAV, the commands that unpack a Trivy database into Trivy's cache and scan with
+it, and the `suricata-update` command.
+
 Files are never shown as web pages (an uploaded `.html` downloads as a file). Uploading and deleting need the
 right to manage artifacts, which administrators have; tenant users can only look. If the page says the artifact
 store is off, ask your administrator.

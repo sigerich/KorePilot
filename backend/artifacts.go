@@ -6,6 +6,7 @@
 //	PUT    /api/artifacts/{path}           raw body = the file (streamed to disk, ?overwrite=1 to replace);
 //	                                       missing folders are created
 //	DELETE /api/artifacts/{path}           a file, or a folder and all it holds with ?recursive=1
+//	GET    /api/artifacts/{path}?info=1    -> what the file is: ClamAV, Trivy, Suricata… (artinfo.go)
 //	GET    /artifacts/{path}               -> the file (Range / HEAD supported), or a folder's listing
 //
 // Who may do what (token mode): listing needs a valid token; uploading and deleting need the verb
@@ -47,9 +48,10 @@ const artifactsPrefix = "/artifacts/"
 const maxArtifactDepth = 8 // folders deep, the file included
 
 type artifactStore struct {
-	b       blobs  // a directory or an S3 bucket (blobs.go)
-	baseURL string // where clients in the cluster download from, ending in "/"
-	maxSize int64  // 0 = no limit
+	b       blobs      // a directory or an S3 bucket (blobs.go)
+	baseURL string     // where clients in the cluster download from, ending in "/"
+	maxSize int64      // 0 = no limit
+	infos   *infoCache // what some files are (artinfo.go)
 }
 
 type artifactInfo struct {
@@ -78,7 +80,7 @@ func newArtifactStore(b blobs, baseURL string, maxSize int64) *artifactStore {
 	if !strings.HasSuffix(baseURL, "/") {
 		baseURL += "/"
 	}
-	return &artifactStore{b: b, baseURL: baseURL, maxSize: maxSize}
+	return &artifactStore{b: b, baseURL: baseURL, maxSize: maxSize, infos: newInfoCache()}
 }
 
 // list: every file, as paths relative to the store; folders are what the paths imply.
@@ -102,7 +104,11 @@ func (st *artifactStore) save(ctx context.Context, p string, body io.Reader, siz
 			return 0, errParentIsFile
 		}
 	}
-	return st.b.put(ctx, p, body, size, overwrite)
+	n, err := st.b.put(ctx, p, body, size, overwrite)
+	if err == nil {
+		st.infos.forget(p)
+	}
+	return n, err
 }
 
 var errIsFolder = errors.New("a folder has that name")
@@ -112,6 +118,7 @@ var errParentIsFile = errors.New("a file has the name of a folder in that path")
 // remove deletes a file, or a folder (with all it holds only when recursive). Folders exist only as long
 // as they hold something.
 func (st *artifactStore) remove(ctx context.Context, p string, recursive bool) error {
+	defer st.infos.forget(p)
 	if _, err := st.b.stat(ctx, p); err == nil {
 		return st.b.remove(ctx, p)
 	} else if !errors.Is(err, fs.ErrNotExist) {
@@ -163,6 +170,10 @@ func (s *server) artifactsAPI(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": fmt.Sprintf(
 			"artifact paths: up to %d parts separated by '/', each of letters, digits, '.', '_' and '-', starting with a letter or digit", maxArtifactDepth)})
+		return
+	}
+	if r.Method == http.MethodGet && r.URL.Query().Get("info") == "1" {
+		s.artifactInfoAPI(w, r, p)
 		return
 	}
 	verb := map[string]string{http.MethodPut: "create", http.MethodDelete: "delete"}[r.Method]

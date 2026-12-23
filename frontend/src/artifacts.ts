@@ -1,5 +1,5 @@
 // KorePilot's artifact store (backend/artifacts.go): files in folders, served publicly over HTTP.
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { unauthorized } from './k8s';
 
 export type Artifact = { path: string; size: number; modified: string };
@@ -73,4 +73,49 @@ export function uploadArtifact(file: File, p: string, overwrite: boolean, onProg
 export async function deleteArtifact(p: string, recursive: boolean) {
   const r = await fetch(`/api/artifacts/${enc(p)}${recursive ? '?recursive=1' : ''}`, { method: 'DELETE' });
   if (!r.ok) await fail(r);
+}
+
+// What a file is, as the backend reads it (artinfo.go): ClamAV databases, Trivy databases, Suricata rules,
+// a version.txt, and an MD5 checked against a "<name>.md5" next to the file. Reading a big archive takes a few
+// seconds: the backend answers 202 meanwhile, and the query asks again.
+export type ArtInfo = {
+  kind?: 'clamav' | 'trivy' | 'suricata' | 'version';
+  name?: string;
+  version?: string;
+  built?: string;
+  nextUpdate?: string;
+  signatures?: number;
+  disabled?: number;
+  ruleFiles?: number;
+  flevel?: number;
+  builder?: string;
+  dbSize?: number;
+  md5?: string;
+  md5ok?: boolean;
+  error?: string;
+};
+export const INFO_RE = /(\.(cvd|cld|cud|rules|tgz|tar\.gz)|(^|\/)(metadata\.json|version\.txt))$/i;
+const PENDING = 'pending';
+
+/** What these files are, by path; `reading` while the backend is still at it. */
+export function useArtInfos(files: Artifact[], all: Artifact[]) {
+  const sums = new Map(all.filter((f) => f.path.endsWith('.md5')).map((f) => [f.path.slice(0, -4), f.modified]));
+  const list = files.filter((f) => INFO_RE.test(f.path) || sums.has(f.path));
+  const qs = useQueries({
+    queries: list.map((f) => ({
+      queryKey: ['artinfo', f.path, f.modified, f.size, sums.get(f.path) ?? ''],
+      staleTime: Infinity,
+      retry: (n: number, e: Error) => e.message === PENDING && n < 600,
+      retryDelay: 2000,
+      queryFn: async (): Promise<ArtInfo> => {
+        const r = await fetch(`/api/artifacts/${enc(f.path)}?info=1`);
+        if (r.status === 202) throw new Error(PENDING);
+        if (!r.ok) await fail(r);
+        return r.json();
+      },
+    })),
+  });
+  const m = new Map<string, { info?: ArtInfo; reading: boolean }>();
+  list.forEach((f, i) => m.set(f.path, { info: qs[i].data, reading: qs[i].isLoading }));
+  return m;
 }

@@ -2,11 +2,11 @@
 // antivirus databases, CVE feeds, installers… Folders exist as long as they hold a file; "New folder" only
 // opens an empty one in the page, which the first upload creates.
 import { useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { ReactNode, useRef, useState } from 'react';
 import {
-  Artifact, artifactsKey, artifactUrl, deleteArtifact, externalUrl, folderHref, join, MAX_DEPTH, PART_RE, safePart, Upload, uploadArtifact, useArtifacts, validPath,
+  ArtInfo, Artifact, artifactsKey, artifactUrl, deleteArtifact, externalUrl, folderHref, join, MAX_DEPTH, PART_RE, safePart, Upload, uploadArtifact, useArtifacts, useArtInfos, validPath,
 } from './artifacts';
-import { t } from './i18n';
+import { getLang, t } from './i18n';
 import { IconChevron, IconFile, IconFolder, IconPlus, IconSearch, IconTrash, IconUpload, IconX } from './Icons';
 import { fmtBytes } from './images';
 import { Res, useCan } from './k8s';
@@ -19,6 +19,100 @@ const ARTIFACTS: Res = { group: 'korepilot.io', version: 'v1', plural: 'artifact
 type Entry = { name: string; path: string; folder: boolean; size: number; modified?: string; files: number };
 type Pending = { files: { file: File; name: string; exists: boolean }[]; overwrite: boolean };
 type Del = { path: string; folder: boolean; files: number };
+
+// clamd warns when the newest database is older than this.
+const CVD_STALE_DAYS = 7;
+
+/** "9h 26m ago" for the last few days, a date beyond. */
+function when(ts: string) {
+  return Date.now() - Date.parse(ts) < 3 * 86_400_000
+    ? t('{age} ago', { age: age(ts) })
+    : new Date(ts).toLocaleDateString(getLang(), { day: 'numeric', month: 'short', year: 'numeric' });
+}
+const num = (n?: number) => (n ?? 0).toLocaleString(getLang());
+
+/** Under a file's name: what it is (ClamAV, Trivy, Suricata…), how fresh, and its MD5 check. */
+function InfoLine({ i, reading }: { i?: ArtInfo; reading: boolean }) {
+  if (reading) return <div className="art-info muted sub">{t('Reading…')}</div>;
+  if (!i || (!i.kind && i.md5ok === undefined)) return null;
+  const parts: ReactNode[] = [];
+  let title: string | undefined;
+  if (i.kind === 'clamav') {
+    const stale = i.name === 'daily' && !!i.built && Date.now() - Date.parse(i.built) > CVD_STALE_DAYS * 86_400_000;
+    title = `f-level ${i.flevel}${i.builder ? ` · ${i.builder}` : ''}`;
+    parts.push(
+      <span key="k" className="chip">ClamAV {i.name}</span>,
+      <span key="v">{t('version {v}', { v: i.version })}</span>,
+      <span key="s">{t('{n} signatures', { n: num(i.signatures) })}</span>,
+    );
+    if (i.built) parts.push(<span key="b" title={i.built}>{t('built {when}', { when: when(i.built) })}</span>);
+    if (stale) parts.push(<span key="st" className="pill warn">{t('outdated: clamd warns after {n} days', { n: CVD_STALE_DAYS })}</span>);
+  } else if (i.kind === 'trivy') {
+    const label = i.name === 'trivy-java.db' ? 'Trivy Java DB' : i.name === 'trivy.db' ? 'Trivy DB' : t('Trivy metadata');
+    parts.push(<span key="k" className="chip">{label}</span>, <span key="v">{t('schema {v}', { v: i.version })}</span>);
+    if (i.dbSize) parts.push(<span key="sz">{t('{size} unpacked', { size: fmtBytes(i.dbSize) })}</span>);
+    if (i.built) parts.push(<span key="b" title={i.built}>{t('updated {when}', { when: when(i.built) })}</span>);
+    if (i.nextUpdate) {
+      const due = Date.parse(i.nextUpdate) < Date.now();
+      parts.push(due
+        ? <span key="n" className="pill warn" title={i.nextUpdate}>{t('newer one published since {when}: Trivy needs --skip-db-update to use this one', { when: when(i.nextUpdate) })}</span>
+        : <span key="n" title={i.nextUpdate}>{t('next update {date}', { date: new Date(i.nextUpdate).toLocaleString(getLang(), { dateStyle: 'short', timeStyle: 'short' }) })}</span>);
+    }
+  } else if (i.kind === 'suricata') {
+    parts.push(
+      <span key="k" className="chip">Suricata{i.name ? ` · ${i.name}` : ''}</span>,
+      <span key="r">{t('{n} rules enabled', { n: num(i.signatures) })}{i.disabled ? `, ${t('{n} disabled', { n: num(i.disabled) })}` : ''}</span>,
+    );
+    if (i.ruleFiles) parts.push(<span key="f">{t(i.ruleFiles === 1 ? '{n} rule file' : '{n} rule files', { n: i.ruleFiles })}</span>);
+    if (i.built) parts.push(<span key="b" title={t('The newest updated_at in the rules\' metadata')}>{t('rules updated {when}', { when: when(i.built) })}</span>);
+  } else if (i.kind === 'version') {
+    parts.push(<span key="v">{t('version {v}', { v: i.version })}</span>);
+  }
+  if (i.md5ok !== undefined) {
+    const src = i.md5 === 'header' ? t('the MD5 in its header') : i.md5;
+    parts.push(i.md5ok
+      ? <span key="m" className="pill live" title={t('Matches {src}', { src })}>{t('MD5 OK')}</span>
+      : <span key="m" className="pill down" title={t('Differs from {src}', { src })}>{t('MD5 mismatch: damaged or incomplete')}</span>);
+  }
+  return <div className="art-info muted sub" title={title}>{parts}</div>;
+}
+
+/** How clients use what this folder holds: freshclam, Trivy, suricata-update. */
+function UseNotice({ files, infos, url, outside }: { files: string[]; infos: Map<string, { info?: ArtInfo }>; url: string; outside?: string }) {
+  const of = (k: string) => files.filter((p) => infos.get(p)?.info?.kind === k);
+  const base = (p: string) => p.split('/').pop()!;
+  const blocks: { title: string; text: string }[] = [];
+  if (of('clamav').length) {
+    blocks.push({ title: t('ClamAV: point freshclam at this folder (freshclam.conf):'), text: `PrivateMirror ${url}\nScriptedUpdates no` });
+  }
+  for (const p of of('trivy')) {
+    const db = infos.get(p)!.info!.name;
+    if (db !== 'trivy.db' && db !== 'trivy-java.db') continue;
+    const java = db === 'trivy-java.db';
+    const dir = java ? '~/.cache/trivy/java-db' : '~/.cache/trivy/db';
+    blocks.push({
+      title: java ? t('Trivy Java DB: unpack it into Trivy\'s cache, then scan without updating it:') : t('Trivy: unpack it into Trivy\'s cache, then scan without updating it:'),
+      text: `mkdir -p ${dir} && curl -fsSL ${url}/${base(p)} | tar -xz -C ${dir}\ntrivy image ${java ? '--skip-java-db-update' : '--skip-db-update'} --offline-scan <image>`,
+    });
+  }
+  const rules = of('suricata');
+  if (rules.length) {
+    const pick = rules.find((p) => /\.(tgz|tar\.gz)$/i.test(p)) ?? rules[0];
+    blocks.push({ title: t('Suricata: fetch the rules from here with suricata-update:'), text: `suricata-update --url ${url}/${base(pick)}` });
+  }
+  if (!blocks.length) return null;
+  return (
+    <div className="notice art-use">
+      {blocks.map((b) => (
+        <div key={b.title}>
+          <p>{b.title}</p>
+          <div className="script-line"><code className="mono">{b.text.split('\n').map((l, i) => <div key={i}>{l}</div>)}</code><CopyButton text={b.text + '\n'} /></div>
+        </div>
+      ))}
+      {outside && <p className="muted sub">{t('From outside the cluster, use {u}', { u: outside })}</p>}
+    </div>
+  );
+}
 
 /** What the folder at `dir` holds: its files, and its sub-folders with their totals. */
 function entries(files: Artifact[], dir: string): Entry[] {
@@ -66,6 +160,7 @@ export function ArtifactsView({ ctx, dir: asked }: { ctx: string; dir?: string }
   const exists = (p: string) => files.some((f) => f.path === p);
   const inDir = dir ? files.filter((f) => f.path.startsWith(`${dir}/`)) : files; // this folder, sub-folders included
   const refresh = () => qc.invalidateQueries({ queryKey: artifactsKey });
+  const infos = useArtInfos(files.filter((f) => here.some((e) => !e.folder && e.path === f.path)), files);
 
   const off = store.data && !store.data.enabled;
   const denied = t('Your token does not allow this');
@@ -194,6 +289,15 @@ export function ArtifactsView({ ctx, dir: asked }: { ctx: string; dir?: string }
         </div>
       )}
 
+      {store.data?.enabled && (
+        <UseNotice
+          files={here.filter((e) => !e.folder).map((e) => e.path)}
+          infos={infos}
+          url={(twoUrls ? artifactUrl(store.data, dir) : externalUrl(dir)).replace(/\/$/, '')}
+          outside={twoUrls ? externalUrl(dir).replace(/\/$/, '') : undefined}
+        />
+      )}
+
       <div className="table-wrap">
         {store.error ? (
           <div className="state"><p>{t('Artifacts')}: {(store.error as Error).message}</p></div>
@@ -230,7 +334,10 @@ export function ArtifactsView({ ctx, dir: asked }: { ctx: string; dir?: string }
                         <span className="muted sub">{t(e.files === 1 ? '{n} file' : '{n} files', { n: e.files })}</span>
                       </a>
                     ) : (
-                      <span className="name"><IconFile /><span className="truncate mono">{e.name}</span></span>
+                      <>
+                        <span className="name"><IconFile /><span className="truncate mono">{e.name}</span></span>
+                        {infos.get(e.path) && <InfoLine i={infos.get(e.path)!.info} reading={infos.get(e.path)!.reading} />}
+                      </>
                     )}
                   </td>
                   <td className="col-num">{e.files ? fmtBytes(e.size) : <span className="muted">—</span>}</td>

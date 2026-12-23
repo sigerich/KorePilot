@@ -419,6 +419,25 @@ configuration. Contrairement aux images, ils sont rangés dans des dossiers.
   curl -fT daily.cvd -H "Authorization: Bearer $TOKEN" "https://<KorePilot>/api/artifacts/clamav/daily.cvd?overwrite=1"
   ```
 
+La page indique ce que sont certains fichiers, sous leur nom :
+
+- Bases **ClamAV** (`main.cvd`, `daily.cvd`, `bytecode.cvd`, et `.cld`) : version, signatures, date de
+  construction, et si le fichier est intact (son MD5). Une `daily` de plus de 7 jours est marquée **périmée** :
+  clamd le signale.
+- Bases **Trivy** : `db.tar.gz` et `javadb.tar.gz` telles que `oras pull` les récupère de
+  `ghcr.io/aquasecurity/trivy-db:2` et `trivy-java-db:1`, ou un `metadata.json`. Vous voyez le schéma, la date de
+  mise à jour de la base, sa taille décompressée, et la date de la suivante. Une fois une base plus récente publiée,
+  Trivy a besoin de `--skip-db-update` pour utiliser celle-ci.
+- Règles **Suricata** : un fichier `.rules`, ou une archive de règles comme `emerging.rules.tar.gz` d'ET Open.
+  Vous voyez les règles actives et désactivées, le nombre de fichiers de règles, et la date de la mise à jour de
+  règle la plus récente. Un `version.txt` affiche son numéro (la révision du jeu de règles ET Open).
+- Un fichier accompagné d'un `<nom>.md5` (comme ET Open les publie) est vérifié : **MD5 OK**, ou **MD5 différent**
+  quand le fichier est abîmé ou incomplet.
+
+Les grosses archives prennent quelques secondes à lire (*Lecture…*). Un dossier qui contient ces fichiers montre
+aussi comment les clients s'en servent : les lignes de `freshclam.conf` pour ClamAV, les commandes qui
+décompressent une base Trivy dans le cache de Trivy et scannent avec, et la commande `suricata-update`.
+
 Les fichiers ne sont jamais affichés comme des pages web (un `.html` envoyé se télécharge comme un fichier).
 Envoyer et supprimer demandent le droit de gérer les artefacts, qu'ont les administrateurs ; les utilisateurs
 d'un tenant peuvent seulement consulter. Si la page indique que le dépôt d'artefacts est désactivé,
