@@ -9,6 +9,7 @@ import { Card, KV, Usage, HelpLink } from './ui';
 import { MetricsCard } from './Metrics';
 import { ChangeSize } from './VmSize';
 import { AddDisk } from './DiskAdd';
+import { RemoveButton, RemoveDisk } from './DiskRemove';
 import { GrowButton, GrowDisk } from './DiskResize';
 import { q } from './prom';
 import { age, bytes, Condition, devicesOf, fmtBytes, pendingRestart, RUN_STRATEGY_HELP, runStrategy, sizing, tone, vcpus, VM, VMI } from './vm';
@@ -149,6 +150,7 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
   const [changing, setChanging] = useState(false);
   const [growing, setGrowing] = useState<{ claim: string; disk: string; target?: string }>();
   const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<string>();
   const canPatch = useCan(ctx, ns, 'patch', R.vms, name);
   // Changes that wait for a restart (Change…, the YAML, kubectl), with a button to restart now.
   const pending = pendingRestart(vm, vmi);
@@ -254,6 +256,7 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
 
       {changing && <ChangeSize ctx={ctx} vm={vm} vmi={vmi} running={!!vmi} onClose={() => setChanging(false)} onError={onError} />}
       {adding && <AddDisk ctx={ctx} vm={vm} vms={vms} running={!!vmi} onClose={() => setAdding(false)} onError={onError} />}
+      {removing && <RemoveDisk ctx={ctx} vm={vm} vms={vms} disk={removing} running={!!vmi} onClose={() => setRemoving(undefined)} onError={onError} />}
       {growing && <GrowDisk ctx={ctx} ns={ns} claim={growing.claim} disk={growing.disk} target={growing.target} running={!!vmi} onClose={() => setGrowing(undefined)} />}
       {askRestart && <Confirm def={restartDef} name={name} busy={restarting} onOk={restartNow} onCancel={() => setAskRestart(false)} />}
       {pending && (
@@ -448,6 +451,7 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
                   <td title={d.snap?.reason}>{d.snap ? (d.snap.enabled ? t('yes') : <span className="muted">{t('no')}</span>) : ''}</td>
                   <td className="col-actions">
                     {d.claim && <GrowButton ctx={ctx} ns={ns} claim={d.claim} onClick={() => setGrowing({ claim: d.claim, disk: d.name, target: d.target })} />}
+                    <RemoveButton ctx={ctx} vm={vm} onClick={() => setRemoving(d.name)} />
                   </td>
                 </tr>
               ))}

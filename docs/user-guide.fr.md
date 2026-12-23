@@ -96,8 +96,8 @@ Ouvrez une VM depuis la liste pour tout voir d'elle, en cartes :
   leur occupation. Nécessite l'**agent invité QEMU** dans la VM ; sans lui, la carte le signale.
 - **Disques** et **Réseau** : chaque disque avec sa source et sa taille ; chaque interface réseau avec son
   adresse MAC et ses adresses IP. **Ajouter un disque…** ajoute un disque (voir
-  [Ajouter un disque](#add-disk)) ; le bouton d'agrandissement d'un disque l'agrandit (voir
-  [Agrandir un disque](#grow-disk)).
+  [Ajouter un disque](#add-disk)) ; sur un disque, le bouton d'agrandissement l'agrandit (voir
+  [Agrandir un disque](#grow-disk)) et la corbeille le retire de la VM (voir [Retirer un disque](#remove-disk)).
 - Les **Instantanés** de cette VM.
 - **Métriques** : graphiques CPU, mémoire, réseau et disque. Choisissez la période dans la carte. Si aucun
   Prometheus n'est trouvé, indiquez-le avec **modifier** (`namespace/service:port`).
@@ -124,7 +124,10 @@ Quand une VM tourne, deux consoles sont disponibles, depuis la liste ou la page 
 
 - **Console** : la console **série**, un terminal texte. Rapide, et facile à copier ; les images cloud Linux
   l'utilisent. Windows n'y affiche rien tant qu'EMS n'est pas activé dans l'invité (voir
-  [VM Windows](#windows)).
+  [VM Windows](#windows)). Une ligne série ne transmet pas la taille de la fenêtre à l'invité : son shell suppose
+  80 colonnes et les longues lignes se replient sur elles-mêmes. Une fois connecté, cliquez **Ajuster à la
+  fenêtre**, qui tape `stty rows … cols …` pour la taille actuelle de la fenêtre (de nouveau après l'avoir
+  redimensionnée).
 - **VNC** : l'écran **graphique**, avec clavier et souris. Fonctionne avec tous les OS, y compris pendant le
   démarrage et l'installation.
 
@@ -284,6 +287,23 @@ le profil CIS de RKE2.)
 Un nouveau disque est vide : la fenêtre se termine par les commandes pour le formater et le monter dans un invité
 Linux. Sous Windows, ouvrez la **Gestion des disques**, initialisez le disque et créez un volume. Ajouter un
 disque demande le droit de modifier la VM et de créer des PVC, qu'ont les opérateurs de VM et les administrateurs.
+
+<a id="remove-disk"></a>
+### Retirer un disque
+
+La corbeille d'un disque (page de la VM, carte Disques) le retire de la VM. Choisissez le sort de ses données :
+
+- **Garder le disque** (par défaut) : le PVC ou le DataVolume reste, avec ses données. La page Stockage le liste,
+  et **Ajouter un disque… → PVC existant** le rattache, à cette VM ou à une autre. Un disque que la VM a créé
+  elle-même (en général son disque racine) est détaché de la VM : supprimer la VM plus tard ne le supprime pas.
+- **Supprimer le disque et ses données** : le PVC ou le DataVolume est supprimé définitivement. Non proposé quand
+  une autre VM ou un pod l'utilise aussi. Tant que la VM tourne avec, Kubernetes attend qu'elle ne l'utilise plus.
+
+Comme pour un ajout, KubeVirt l'applique au **prochain démarrage** de la VM : cochez **Redémarrer <nom>
+maintenant** pour redémarrer tout de suite ; d'ici là, la page de la VM affiche **En attente d'un redémarrage**.
+La fenêtre prévient quand la VM démarre sur ce disque (elle ne démarrera plus sans lui) et quand c'est le disque
+cloud-init. Retirer un disque demande le droit de modifier la VM ; le supprimer, celui de supprimer les PVC ou les
+DataVolumes.
 
 <a id="images"></a>
 ## Images

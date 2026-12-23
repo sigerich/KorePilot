@@ -95,8 +95,8 @@ Open a VM from the list to see everything about it, in cards:
 - **Guest OS**: OS, kernel, hostname, time zone, logged-in users and filesystems with their usage. Needs the
   **QEMU guest agent** running in the VM; without it the card says so.
 - **Disks** and **Network**: each disk with its source and size; each network interface with its MAC and IP
-  addresses. **Add disk…** adds a disk (see [Add a disk](#add-disk)); the grow button on a disk makes it bigger
-  (see [Grow a disk](#grow-disk)).
+  addresses. **Add disk…** adds a disk (see [Add a disk](#add-disk)); on a disk, the grow button makes it bigger
+  (see [Grow a disk](#grow-disk)) and the bin takes it out of the VM (see [Remove a disk](#remove-disk)).
 - **Snapshots** of this VM.
 - **Metrics**: CPU, memory, network and disk charts. Pick the time range in the card. If no Prometheus is found,
   set it with **change** (`namespace/service:port`).
@@ -122,7 +122,10 @@ the restart: lower the size again to start it.
 When a VM is running, two consoles are available, from the list or the VM page:
 
 - **Console**: the **serial** console, a text terminal. Fast and easy to copy from; Linux cloud images use it.
-  Windows shows nothing there unless EMS is turned on in the guest (see [Windows VMs](#windows)).
+  Windows shows nothing there unless EMS is turned on in the guest (see [Windows VMs](#windows)). A serial line
+  doesn't tell the guest the window's size, so its shell assumes 80 columns and long lines wrap over themselves:
+  once logged in, click **Fit to window**, which types `stty rows … cols …` for the window's current size (again
+  after resizing it).
 - **VNC**: the **graphical** screen, with keyboard and mouse. Works with every OS, including during boot and
   installation.
 
@@ -264,6 +267,22 @@ as hardened clusters such as RKE2's CIS profile set.)
 A new disk is empty: the dialog ends with the commands to format and mount it in a Linux guest. On Windows, open
 **Disk Management**, initialize the disk and create a volume. Adding a disk needs the right to change the VM and
 to create PVCs, as VM operators and administrators have.
+
+<a id="remove-disk"></a>
+### Remove a disk
+
+The bin on a disk (VM page, Disks card) takes it out of the VM. Choose what happens to its data:
+
+- **Keep the disk** (the default): the PVC or DataVolume stays, with its data. The Storage page lists it, and
+  **Add disk… → Existing PVC** attaches it again, to this VM or another. A disk the VM made itself (its root disk,
+  usually) is released from the VM, so deleting the VM later doesn't delete it.
+- **Delete the disk and its data**: the PVC or DataVolume is deleted for good. Not offered when another VM or a
+  pod uses it too. While the VM still runs with it, Kubernetes waits until the VM no longer uses it.
+
+As when adding one, KubeVirt applies it at the VM's **next start**: tick **Restart now** to restart right away;
+until then the VM page shows **Waiting for a restart**. The dialog warns when the VM boots from the disk (it
+won't start without it) and when it is the cloud-init disk. Removing a disk needs the right to change the VM;
+deleting it, the right to delete PVCs or DataVolumes.
 
 <a id="images"></a>
 ## Images

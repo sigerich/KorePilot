@@ -35,8 +35,8 @@ It is also built into the app: **Help** in the sidebar, or the **?** next to a p
   virtio-win driver CD (see [Windows VMs](#windows-vms)).
 - **Change the size** of an existing VM from its page (Compute card): its vCPUs and memory, or its instancetype,
   with an optional restart.
-- **Disks**: add a new blank disk or a free PVC to a VM (attached at its next start, with an optional restart),
-  and grow a disk (VM page or PVCs tab).
+- **Disks**: add a new blank disk or a free PVC to a VM, remove one (keeping or deleting its data), both applied
+  at the VM's next start with an optional restart; grow a disk (VM page or PVCs tab).
 - **GPUs and host devices**: shown on the VM list (`GPU L40S`), the VM page, and per node (cards held by VMs out of
   the node's total).
 - **Storage**: DataVolumes with import progress and importer errors; click one to see its events and those of
@@ -113,7 +113,7 @@ permissions of its own (unless [password sign-in](#password-sign-in) is on); it 
 the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.33      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.34      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -128,7 +128,7 @@ The chart is also published as an OCI artifact, so a cluster can be installed wi
 [docs/install.md](docs/install.md)):
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.33 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.34 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -376,7 +376,7 @@ Outside a cluster: `-s3-endpoint`, `-s3-bucket`, `-s3-prefix`, `-s3-region`, and
 | `frontend/src/tags.ts` | VM tags: labels `tags.korepilot.io/<key>`, parsed from "web, env=prod" |
 | `frontend/src/InstanceTypes.tsx` | instancetypes and preferences |
 | `frontend/src/Storage.tsx`, `Images.tsx`, `images.ts` | DataVolumes and PVCs tabs, image store |
-| `frontend/src/DiskAdd.tsx`, `DiskResize.tsx` | add a disk to a VM, grow a disk |
+| `frontend/src/DiskAdd.tsx`, `DiskRemove.tsx`, `DiskResize.tsx` | add, remove and grow a VM's disks |
 | `frontend/src/Artifacts.tsx`, `artifacts.ts` | the Artifacts page: folders, uploads, the `curl` hint |
 | `frontend/src/Snapshots.tsx` | snapshots and restores |
 | `frontend/src/Nodes.tsx`, `Network.tsx` | nodes, network objects |

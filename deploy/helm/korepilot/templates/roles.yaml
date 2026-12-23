@@ -35,9 +35,10 @@ rules:
   - apiGroups: [snapshot.kubevirt.io]
     resources: [virtualmachinesnapshots, virtualmachinerestores]
     verbs: [get, list, watch, create, delete]
+  # patch: a disk taken out of its VM is released (its ownerReference to the VM goes) so it outlives the VM
   - apiGroups: [cdi.kubevirt.io]
     resources: [datavolumes]
-    verbs: [get, list, watch, create, delete]
+    verbs: [get, list, watch, create, patch, delete]
   # clone source of a DataVolume / VM root disk
   - apiGroups: [cdi.kubevirt.io]
     resources: [datavolumes/source]

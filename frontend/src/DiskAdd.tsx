@@ -71,7 +71,7 @@ export function AddDisk({ ctx, vm, vms, running, onClose, onError }: {
   const [restart, setRestart] = useState(running);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
-  const [done, setDone] = useState<{ serial: string; blank: boolean }>();
+  const [done, setDone] = useState<{ serial: string; blank: boolean; restartErr?: string }>();
 
   const pvcName = `${name}-${disk}`;
   const picked = free.find((p) => p.metadata.name === claim);
@@ -127,10 +127,17 @@ export function AddDisk({ ctx, vm, vms, running, onClose, onError }: {
         created = undefined;
         throw /test|resourceVersion/i.test(e.message) ? new Error(t('The VM changed meanwhile: close and try again.')) : e;
       }
-      if (running && restart) await k8s(ctx, `${base}/restart`, { method: 'PUT', body: '{}' });
+      let restartErr: string | undefined;
+      if (running && restart) {
+        try {
+          await k8s(ctx, `/apis/subresources.kubevirt.io/v1/namespaces/${ns}/virtualmachines/${encodeURIComponent(name)}/restart`, { method: 'PUT', body: '{}' });
+        } catch (e: any) {
+          restartErr = t('Restarting failed: {err}. Use Restart on the VM page.', { err: e.message });
+        }
+      }
       qc.invalidateQueries({ queryKey: ['storage-pvcs', ctx, ns] });
       onError(undefined);
-      setDone({ serial, blank: mode === 'new' });
+      setDone({ serial, blank: mode === 'new', restartErr });
     } catch (e: any) {
       setErr(e.message);
     } finally {
@@ -164,6 +171,7 @@ export function AddDisk({ ctx, vm, vms, running, onClose, onError }: {
                   : running ? t('Disk {name} added: {vm} gets it at its next restart.', { name: disk, vm: name })
                   : t('Disk {name} added: {vm} gets it at its next start.', { name: disk, vm: name })}
               </p>
+              {done.restartErr && <p className="err">{done.restartErr}</p>}
               {done.blank && (
                 <>
                   <p>{t('A new disk is empty. In a Linux guest, format and mount it:')}</p>

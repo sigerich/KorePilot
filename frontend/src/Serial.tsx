@@ -9,10 +9,14 @@ import { HelpLink } from './ui';
 
 // Serial console through the proxy: ws .../virtualmachineinstances/{name}/console
 // Same "plain.kubevirt.io" subprotocol as VNC: raw bytes both ways, binary frames.
+// A serial line carries no window size: the guest's shell assumes 80 columns (or none) and wraps long lines over
+// themselves. "Fit to window" types `stty rows R cols C` at the guest's prompt, for the terminal's current size.
 export function Serial({ ctx, ns, name, onClose }: { ctx: string; ns: string; name: string; onClose: () => void }) {
   const el = useRef<HTMLDivElement>(null);
   const [state, setState] = useState('connecting…');
   const [attempt, setAttempt] = useState(0);
+  const [size, setSize] = useState<{ cols: number; rows: number }>();
+  const send = useRef<(s: string) => void>(() => undefined);
 
   useEffect(() => {
     const css = getComputedStyle(document.documentElement);
@@ -42,6 +46,9 @@ export function Serial({ ctx, ns, name, onClose }: { ctx: string; ns: string; na
     ws.onclose = (e) => setState(e.wasClean ? 'disconnected' : 'connection lost');
     ws.onerror = () => setState('connection lost');
     const sub = term.onData((d) => ws.readyState === WebSocket.OPEN && ws.send(enc.encode(d)));
+    send.current = (d) => { if (ws.readyState === WebSocket.OPEN) ws.send(enc.encode(d)); term.focus(); };
+    setSize({ cols: term.cols, rows: term.rows });
+    const rs = term.onResize(({ cols, rows }) => setSize({ cols, rows }));
 
     const ro = new ResizeObserver(() => fit.fit());
     ro.observe(el.current!);
@@ -49,6 +56,7 @@ export function Serial({ ctx, ns, name, onClose }: { ctx: string; ns: string; na
     return () => {
       ro.disconnect();
       sub.dispose();
+      rs.dispose();
       ws.close();
       term.dispose();
     };
@@ -63,6 +71,16 @@ export function Serial({ ctx, ns, name, onClose }: { ctx: string; ns: string; na
           <span className="muted">{t('serial console')}</span>
           <span className={`pill ${tone}`}>{t(state)}</span>
           <span className="spacer" />
+          {state === 'connected' && size && (
+            <button
+              className="btn btn-sm"
+              title={t('Types "stty rows {r} cols {c}" in the guest, so its shell uses the whole window. Use it at a shell prompt, after logging in; again after resizing the window.', { r: size.rows, c: size.cols })}
+              // Ctrl-U first: the command replaces whatever was typed on the line
+              onClick={() => send.current(`\x15stty rows ${size.rows} cols ${size.cols}\r`)}
+            >
+              {t('Fit to window')} <span className="muted">{size.cols}×{size.rows}</span>
+            </button>
+          )}
           <HelpLink topic="consoles" newTab />
           {tone === 'down' && (
             <button className="btn btn-sm" onClick={() => (setState('connecting…'), setAttempt((a) => a + 1))}>{t('Reconnect')}</button>
