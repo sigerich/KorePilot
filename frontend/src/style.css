@@ -688,3 +688,7 @@ td.col-actions { white-space: nowrap; }
 .notice p { margin: 0; }
 .script-line { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
 .script-line code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; padding: 4px 8px; border-radius: 4px; background: var(--panel); border: 1px solid var(--border); font-size: 12px; }
+
+/* VM page: changes waiting for a restart */
+.restart-banner { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+.restart-pill { margin-left: 6px; }

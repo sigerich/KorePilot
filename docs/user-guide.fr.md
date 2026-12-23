@@ -105,10 +105,16 @@ Ouvrez une VM depuis la liste pour tout voir d'elle, en cartes :
 
 ### Changer le profil ou la taille
 
-Sur la carte Calcul, **Modifier…** permet de choisir un autre **profil d'OS** et une autre **taille**. KubeVirt
-applique le changement au prochain démarrage : cochez **Redémarrer <nom> maintenant** pour éteindre proprement
-l'invité et le relancer tout de suite. Les réglages écrits dans la VM elle-même (et non issus du profil) sont
-listés et restent inchangés.
+Sur la carte Calcul, **Modifier…** permet de choisir un autre **profil d'OS** et une autre **taille** : un type
+d'instance, ou pour une VM dimensionnée à la main (sans type d'instance), son nombre de **vCPU** et sa **mémoire**.
+KubeVirt applique le changement au prochain démarrage : cochez **Redémarrer <nom> maintenant** pour éteindre
+proprement l'invité et le relancer tout de suite. Les réglages écrits dans la VM elle-même (et non issus du profil)
+sont listés et restent inchangés.
+
+Tant que la VM n'a pas redémarré, sa page affiche **En attente d'un redémarrage** avec ce qui a changé (par exemple
+*vCPU 8 → 12 · Mémoire 16 GiB → 32 GiB*) et un bouton **Redémarrer**, et la liste des VM la marque **Redémarrage
+requis**. Il en va de même des changements faits dans le YAML ou avec `kubectl`. Si le nœud n'a pas la place pour
+la nouvelle taille, la VM reste en attente après le redémarrage : réduisez la taille pour la démarrer.
 
 <a id="consoles"></a>
 ## Consoles

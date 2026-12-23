@@ -104,9 +104,15 @@ Open a VM from the list to see everything about it, in cards:
 
 ### Change the profile or size
 
-On the Compute card, **Change…** lets you pick another **OS profile** and **size**. KubeVirt applies the change
-at the next start: tick **Restart now** to shut the guest down cleanly and start it again right away. Settings
-written in the VM itself (not coming from the profile) are listed and stay as they are.
+On the Compute card, **Change…** lets you pick another **OS profile** and **size**: an instance type, or for a VM
+sized by hand (no instance type), its number of **vCPUs** and its **memory**. KubeVirt applies the change at the
+next start: tick **Restart now** to shut the guest down cleanly and start it again right away. Settings written in
+the VM itself (not coming from the profile) are listed and stay as they are.
+
+Until the VM restarts, its page shows **Waiting for a restart** with what changed (for instance *vCPU 8 → 12 ·
+Memory 16 GiB → 32 GiB*) and a **Restart** button, and the VM list marks it **Restart needed**. The same applies to
+changes made in the YAML or with `kubectl`. If the node has no room for the new size, the VM stays pending after
+the restart: lower the size again to start it.
 
 <a id="consoles"></a>
 ## Consoles

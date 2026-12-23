@@ -11,7 +11,7 @@ import { ImagesView } from './Images';
 import { AboutDialog, useAbout } from './About';
 import { InstanceType, InstanceTypesView, Preference } from './InstanceTypes';
 import { restoreRes, snapRes, SnapshotsView, TakeSnapshot, useSnapshotApi, VMRestore, VMSnap } from './Snapshots';
-import { sizing, tone, VM, VMI, devicesOf, devLabel } from './vm';
+import { sizing, tone, VM, VMI, devicesOf, devLabel, pendingRestart } from './vm';
 import { TermKind, VmActions } from './actions';
 import { VmDetail } from './VmDetail';
 import { Vnc } from './Vnc';
@@ -462,6 +462,7 @@ function Console() {
                     const st = v.status?.printableStatus ?? '-';
                     const running = vmi?.status?.phase === 'Running' || st === 'Running';
                     const size = sizing(v, vmi);
+                    const pend = pendingRestart(v, vmi);
                     return (
                       <tr key={v.metadata.uid}>
                         <td>
@@ -485,7 +486,14 @@ function Console() {
                             </span>
                           ))}
                         </td>
-                        <td><span className={`pill ${tone(st)}`}>{st}</span></td>
+                        <td>
+                          <span className={`pill ${tone(st)}`}>{st}</span>
+                          {pend && (
+                            <span className="pill warn restart-pill" title={[t('Waiting for a restart'), ...pend.items, pend.message].filter(Boolean).join('\n')}>
+                              {t('Restart needed')}
+                            </span>
+                          )}
+                        </td>
                         <td className="col-num" title={size.it ? `instancetype ${size.it}` : undefined}>
                           {size.cpu !== undefined ? `${size.cpu} vCPU` : <span className="muted">{size.it ?? '—'}</span>}
                         </td>

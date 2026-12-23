@@ -113,7 +113,7 @@ export function runAction(ctx: string, vm: VM, a: Def) {
   });
 }
 
-function Confirm({ def, name, busy, onOk, onCancel }: { def: Def; name: string; busy: boolean; onOk: () => void; onCancel: () => void }) {
+export function Confirm({ def, name, busy, onOk, onCancel }: { def: Def; name: string; busy: boolean; onOk: () => void; onCancel: () => void }) {
   return (
     <div className="modal-backdrop" onClick={onCancel}>
       <div className="dialog" onClick={(e) => e.stopPropagation()}>

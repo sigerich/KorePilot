@@ -1,6 +1,7 @@
-// "Change profile / size" dialog of the VM page: swaps spec.preference and spec.instancetype of an existing VM
-// (a merge patch, like `kubectl patch vm --type=merge`). KubeVirt applies them at the next start; the dialog can
-// restart the VM right away. Typical use: a Windows VM moves from windows.2k25 (sata, e1000e) to
+// "Change profile / size" dialog of the VM page: swaps spec.preference and spec.instancetype of an existing VM, or
+// sets the vCPUs and memory of a VM sized by hand (no instancetype), as a merge patch, like
+// `kubectl patch vm --type=merge`. KubeVirt applies them at the next start; the dialog can restart the VM right
+// away, and until then the VM page says what waits for a restart. Typical use: a Windows VM moves from windows.2k25 (sata, e1000e) to
 // windows.2k25.virtio once the virtio drivers are installed in the guest.
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -9,7 +10,7 @@ import type { InstanceType, Preference } from './InstanceTypes';
 import { k8s } from './k8s';
 import { t } from './i18n';
 import { Field, HelpLink } from './ui';
-import { VM } from './vm';
+import { bytes, fmtBytes, memQuantity, resizeDomain, vcpus, VM, VMI, wanted } from './vm';
 
 const IT = '/apis/instancetype.kubevirt.io/v1beta1';
 const OS = 'instancetype.kubevirt.io/os-type';
@@ -28,9 +29,10 @@ const dec = (v: string, pref: boolean) => {
   };
 };
 
-export function ChangeProfile({ ctx, vm, running, onClose, onError }: {
+export function ChangeProfile({ ctx, vm, vmi, running, onClose, onError }: {
   ctx: string;
   vm: VM;
+  vmi?: VMI;
   running: boolean;
   onClose: () => void;
   onError: (msg?: string) => void;
@@ -40,6 +42,16 @@ export function ChangeProfile({ ctx, vm, running, onClose, onError }: {
   const cur = { profile: enc(vm.spec?.preference), size: enc(vm.spec?.instancetype) };
   const [profile, setProfile] = useState(cur.profile);
   const [size, setSize] = useState(cur.size);
+  // A VM sized by hand: its vCPUs and memory, editable. (With an instancetype, the size is the instancetype.)
+  const dom = vm.spec?.template?.spec?.domain;
+  const custom = !vm.spec?.instancetype;
+  const curSize = wanted(dom);
+  // What the running instance has, when a change already waits for a restart.
+  const live = { cpu: vcpus(vmi?.status?.currentCPUTopology), mem: bytes(vmi?.status?.memory?.guestCurrent) };
+  const hintCpu = live.cpu !== undefined && live.cpu !== curSize.cpu ? t('Running with {n}', { n: live.cpu }) : curSize.cpu !== undefined ? t('Now {n}', { n: curSize.cpu }) : undefined;
+  const hintMem = live.mem !== undefined && live.mem !== curSize.mem ? t('Running with {n}', { n: fmtBytes(live.mem)! }) : curSize.mem !== undefined ? t('Now {n}', { n: fmtBytes(curSize.mem)! }) : undefined;
+  const [cpu, setCpu] = useState(String(curSize.cpu ?? 1));
+  const [mem, setMem] = useState(String(curSize.mem ? Math.round((curSize.mem / 2 ** 30) * 100) / 100 : 1));
   const [restart, setRestart] = useState(running);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
@@ -74,7 +86,11 @@ export function ChangeProfile({ ctx, vm, running, onClose, onError }: {
     ...(tpl.interfaces ?? []).filter((i: any) => i.model).map((i: any) => `${i.name} (${i.model})`),
   ];
 
-  const changed = profile !== cur.profile || size !== cur.size;
+  const nCpu = Number(cpu), gib = Number(mem);
+  const sizeOk = Number.isInteger(nCpu) && nCpu >= 1 && nCpu <= 1024 && gib >= 0.25 && gib <= 16384;
+  const resized = custom && sizeOk && (nCpu !== curSize.cpu || Math.round(gib * 1024) !== Math.round((curSize.mem ?? 0) / 2 ** 20));
+  const resize = resized ? resizeDomain(dom, nCpu, memQuantity(gib)) : undefined;
+  const changed = profile !== cur.profile || size !== cur.size || resized;
   const save = async () => {
     setBusy(true);
     setErr(undefined);
@@ -82,6 +98,7 @@ export function ChangeProfile({ ctx, vm, running, onClose, onError }: {
       const spec: Record<string, unknown> = {};
       if (profile !== cur.profile) spec.preference = profile ? dec(profile, true) : null;
       if (size !== cur.size) spec.instancetype = dec(size, false);
+      if (resize?.domain) spec.template = { spec: { domain: resize.domain } };
       await k8s(ctx, `/apis/kubevirt.io/v1/namespaces/${ns}/virtualmachines/${encodeURIComponent(name)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/merge-patch+json' },
@@ -102,7 +119,7 @@ export function ChangeProfile({ ctx, vm, running, onClose, onError }: {
     <div className="modal-backdrop" onClick={onClose}>
       <div className="dialog wide-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="dialog-head">
-          <h2>{t('Change profile and size')}</h2>
+          <h2>{custom && !cur.profile ? t('Change size') : t('Change profile and size')}</h2>
           <HelpLink topic="vm" newTab />
           <button className="icon-btn" onClick={onClose} aria-label={t('Close')}><IconX /></button>
         </div>
@@ -120,6 +137,16 @@ export function ChangeProfile({ ctx, vm, running, onClose, onError }: {
                 {cur.profile && !curPref && <option value={cur.profile}>{dec(cur.profile, true).name}</option>}
               </select>
             </Field>
+            {custom && (
+              <>
+                <Field label="vCPU" hint={hintCpu}>
+                  <input type="number" min={1} max={1024} step={1} value={cpu} onChange={(e) => setCpu(e.target.value)} />
+                </Field>
+                <Field label={t('Memory (GiB)')} hint={hintMem}>
+                  <input type="number" min={0.25} max={16384} step={0.25} value={mem} onChange={(e) => setMem(e.target.value)} />
+                </Field>
+              </>
+            )}
             {cur.size && (
               <Field label={t('Size')} wide>
                 <select value={size} onChange={(e) => setSize(e.target.value)}>
@@ -145,7 +172,15 @@ export function ChangeProfile({ ctx, vm, running, onClose, onError }: {
           {pinned.length > 0 && profile !== cur.profile && (
             <p className="muted sub">{t('Set in the VM itself, not changed by the profile: {list}', { list: pinned.join(', ') })}</p>
           )}
-          <p className="muted sub">{t('KubeVirt applies it at the next start.')}</p>
+          {custom && !sizeOk && <p className="err">{t('vCPU: a whole number from 1; memory: at least 0.25 GiB.')}</p>}
+          {resize?.error && <p className="err">{resize.error}</p>}
+          {resized && !resize?.error && (
+            <p className="muted sub">{t('If the node has no room for the new size, the VM stays pending after the restart: lower it again to start it.')}</p>
+          )}
+          <p className="muted sub">
+            {t('KubeVirt applies it at the next start.')}
+            {running && !restart && ` ${t('Until then the VM page shows what waits for a restart.')}`}
+          </p>
           {running && (
             <label className="check">
               <input type="checkbox" checked={restart} onChange={(e) => setRestart(e.target.checked)} />
@@ -157,7 +192,7 @@ export function ChangeProfile({ ctx, vm, running, onClose, onError }: {
         <div className="dialog-foot">
           <span className="spacer" />
           <button className="btn" onClick={onClose}>{t('Cancel')}</button>
-          <button className="btn btn-primary" disabled={busy || !changed} onClick={save}>
+          <button className="btn btn-primary" disabled={busy || !changed || (custom && !sizeOk) || !!resize?.error} onClick={save}>
             {busy ? t('Working…') : running && restart ? t('Apply and restart') : t('Apply')}
           </button>
         </div>

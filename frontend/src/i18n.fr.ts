@@ -726,7 +726,7 @@ export const fr: Record<string, string> = {
   'The guest is shut down cleanly first': 'L’invité est d’abord arrêté proprement',
   'Apply and restart': 'Appliquer et redémarrer',
   'Apply': 'Appliquer',
-  'Change the OS profile or the size': 'Changer le profil d’OS ou la taille',
+  'Change the size or the OS profile': 'Changer le profil d’OS ou la taille',
   'Change…': 'Modifier…',
   // ---- passed-through devices
   'Host device': 'Périphérique hôte',
@@ -836,4 +836,19 @@ export const fr: Record<string, string> = {
   'served to anyone at': 'servis à tous sur',
   '{n} file': '{n} fichier',
   '{n} files': '{n} fichiers',
+  // Changing a VM's size; changes waiting for a restart
+  'Change size': 'Modifier la taille',
+  'Now {n}': 'Actuellement {n}',
+  'Running with {n}': 'Tourne avec {n}',
+  'Waiting for a restart': 'En attente d’un redémarrage',
+  'Restart needed': 'Redémarrage requis',
+  'Until then the VM page shows what waits for a restart.': 'D’ici là, la page de la VM indique ce qui attend un redémarrage.',
+  'If the node has no room for the new size, the VM stays pending after the restart: lower it again to start it.':
+    'Si le nœud n’a pas la place pour la nouvelle taille, la VM reste en attente après le redémarrage : réduisez-la pour la démarrer.',
+  'vCPU: a whole number from 1; memory: at least 0.25 GiB.': 'vCPU : un nombre entier à partir de 1 ; mémoire : au moins 0,25 GiB.',
+  '{n} vCPU does not fit {th} threads per core: pick a multiple of {th}.': '{n} vCPU ne correspond pas à {th} threads par cœur : choisissez un multiple de {th}.',
+  '{n} vCPU does not fit {s} sockets × {th} threads: pick a multiple of {m}.': '{n} vCPU ne correspond pas à {s} sockets × {th} threads : choisissez un multiple de {m}.',
+  'At most {n} sockets (maxSockets).': 'Au plus {n} sockets (maxSockets).',
+  'At most {m} (maxGuest).': 'Au plus {m} (maxGuest).',
+  'The memory limit ({l}) is below {m}: raise it in the YAML first.': 'La limite mémoire ({l}) est inférieure à {m} : augmentez-la d’abord dans le YAML.',
 };

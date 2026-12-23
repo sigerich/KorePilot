@@ -141,3 +141,81 @@ export function cores(q?: string) {
   return q.endsWith('m') ? Number(q.slice(0, -1)) / 1000 : q.endsWith('n') ? Number(q.slice(0, -1)) / 1e9 : Number(q);
 }
 export const fmtCores = (c?: number) => (c === undefined ? undefined : t('{n} cores', { n: Number.isInteger(c) ? c : c < 10 ? c.toFixed(2) : c.toFixed(1) }));
+
+const hasTopo = (c?: Topo) => !!c && (c.sockets !== undefined || c.cores !== undefined || c.threads !== undefined);
+
+/** vCPUs and memory (bytes) a VM without an instancetype asks for: its CPU topology / guest memory, else its resources. */
+export function wanted(d: any) {
+  const r: Res = d?.resources ?? {};
+  const cpu = hasTopo(d?.cpu) ? vcpus(d.cpu) : cores(r.requests?.cpu ?? r.limits?.cpu);
+  const mem = bytes(d?.memory?.guest) ?? bytes(r.requests?.memory) ?? bytes(r.limits?.memory);
+  return { cpu, mem };
+}
+
+/**
+ * What waits for a restart on a running VM: its spec against the running instance (vCPUs, memory), and KubeVirt's
+ * RestartRequired condition (instancetype, preference or any other change it can't apply live).
+ * Undefined when nothing does, or the VM isn't running.
+ */
+export function pendingRestart(v: VM, vmi?: VMI) {
+  if (!vmi || vmi.status?.phase !== 'Running') return undefined;
+  const items: string[] = [];
+  if (!v.spec?.instancetype) {
+    const want = wanted(v.spec?.template?.spec?.domain);
+    const have = vcpus(vmi.status?.currentCPUTopology) ?? wanted(vmi.spec?.domain).cpu;
+    if (want.cpu !== undefined && have !== undefined && want.cpu !== have) items.push(`vCPU ${have} → ${want.cpu}`);
+    const hm = bytes(vmi.status?.memory?.guestCurrent) ?? wanted(vmi.spec?.domain).mem;
+    if (want.mem !== undefined && hm !== undefined && want.mem !== hm) items.push(`${t('Memory')} ${fmtBytes(hm)} → ${fmtBytes(want.mem)}`);
+  }
+  const c = v.status?.conditions?.find((x) => x.type === 'RestartRequired' && x.status === 'True');
+  return items.length || c ? { items, message: c?.message } : undefined;
+}
+
+/** "16Gi", "1536Mi" from GiB. */
+export function memQuantity(gib: number) {
+  const mib = Math.round(gib * 1024);
+  return mib % 1024 === 0 ? `${mib / 1024}Gi` : `${mib}Mi`;
+}
+
+/**
+ * The part of spec.template.spec.domain to merge-patch so a VM without an instancetype gets `n` vCPUs and `mem`
+ * of memory. The CPU topology keeps its shape: cores change (sockets when the VM counts in sockets), threads stay.
+ * Resource requests / limits equal to the old values follow; a memory limit below the new size is an error, as is
+ * a count the topology can't make.
+ */
+export function resizeDomain(d: any, n: number, mem: string): { domain?: any; error?: string } {
+  const old = wanted(d);
+  const out: any = {};
+  if (n !== old.cpu) {
+    const c = d?.cpu ?? {};
+    const s = c.sockets ?? 1, th = c.threads ?? 1;
+    if (s > 1 && (c.cores ?? 1) === 1) {
+      if (n % th) return { error: t('{n} vCPU does not fit {th} threads per core: pick a multiple of {th}.', { n, th }) };
+      out.cpu = { sockets: n / th };
+    } else {
+      if (n % (s * th)) return { error: t('{n} vCPU does not fit {s} sockets × {th} threads: pick a multiple of {m}.', { n, s, th, m: s * th }) };
+      out.cpu = { cores: n / (s * th) };
+    }
+    if (c.maxSockets && (out.cpu.sockets ?? s) > c.maxSockets) return { error: t('At most {n} sockets (maxSockets).', { n: c.maxSockets }) };
+  }
+  const nm = bytes(mem)!;
+  if (nm !== old.mem) {
+    if (d?.memory?.maxGuest && nm > bytes(d.memory.maxGuest)!) return { error: t('At most {m} (maxGuest).', { m: d.memory.maxGuest }) };
+    if (d?.memory?.guest || !(d?.resources?.requests?.memory || d?.resources?.limits?.memory)) out.memory = { guest: mem };
+  }
+  const r: Res = d?.resources ?? {};
+  const res: any = {};
+  for (const kind of ['requests', 'limits'] as const) {
+    const cur = r[kind];
+    if (!cur) continue;
+    const next: Record<string, string> = {};
+    if (cur.cpu !== undefined && n !== old.cpu && cores(cur.cpu) === old.cpu) next.cpu = String(n);
+    if (cur.memory !== undefined && nm !== old.mem) {
+      if (bytes(cur.memory) === old.mem) next.memory = mem;
+      else if (kind === 'limits' && bytes(cur.memory)! < nm) return { error: t('The memory limit ({l}) is below {m}: raise it in the YAML first.', { l: cur.memory, m: mem }) };
+    }
+    if (Object.keys(next).length) res[kind] = next;
+  }
+  if (Object.keys(res).length) out.resources = res;
+  return { domain: out };
+}

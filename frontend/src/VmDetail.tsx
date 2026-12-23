@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { IconChevron } from './Icons';
-import { TermKind, VmActions } from './actions';
+import { ACTIONS, Confirm, runAction, TermKind, VmActions } from './actions';
 import { k8s, R, useCan } from './k8s';
 import { IconCamera } from './Icons';
 import { SnapshotTable, VMSnap } from './Snapshots';
@@ -9,7 +9,7 @@ import { Card, KV, Usage, HelpLink } from './ui';
 import { MetricsCard } from './Metrics';
 import { ChangeProfile } from './VmProfile';
 import { q } from './prom';
-import { age, bytes, Condition, devicesOf, fmtBytes, RUN_STRATEGY_HELP, runStrategy, sizing, tone, vcpus, VM, VMI } from './vm';
+import { age, bytes, Condition, devicesOf, fmtBytes, pendingRestart, RUN_STRATEGY_HELP, runStrategy, sizing, tone, vcpus, VM, VMI } from './vm';
 import { t } from './i18n';
 import { parseTags, TAG_PREFIX, tagLabels, tagsOf, tagText } from './tags';
 
@@ -145,6 +145,23 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
   });
   const [allIfaces, setAllIfaces] = useState(false);
   const [changing, setChanging] = useState(false);
+  // Changes that wait for a restart (Change…, the YAML, kubectl), with a button to restart now.
+  const pending = pendingRestart(vm, vmi);
+  const restartDef = ACTIONS.find((a) => a.key === 'restart')!;
+  const [askRestart, setAskRestart] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const restartNow = async () => {
+    setRestarting(true);
+    try {
+      await runAction(ctx, vm, restartDef);
+      onError(undefined);
+    } catch (e: any) {
+      onError(`${t('Restart')} ${name}: ${e.message}`);
+    } finally {
+      setRestarting(false);
+      setAskRestart(false);
+    }
+  };
 
   const tpl = vm.spec?.template?.spec ?? {};
   const dom = tpl.domain ?? {};
@@ -227,7 +244,18 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
         </div>
       </div>
 
-      {changing && <ChangeProfile ctx={ctx} vm={vm} running={!!vmi} onClose={() => setChanging(false)} onError={onError} />}
+      {changing && <ChangeProfile ctx={ctx} vm={vm} vmi={vmi} running={!!vmi} onClose={() => setChanging(false)} onError={onError} />}
+      {askRestart && <Confirm def={restartDef} name={name} busy={restarting} onOk={restartNow} onCancel={() => setAskRestart(false)} />}
+      {pending && (
+        <div className="callout warn restart-banner">
+          <span>
+            <b>{t('Waiting for a restart')}</b>
+            {pending.items.length > 0 ? `: ${pending.items.join(' · ')}` : pending.message ? `: ${pending.message}` : ''}
+          </span>
+          <span className="spacer" />
+          <button className="btn btn-sm" disabled={restarting} onClick={() => setAskRestart(true)}>{restarting ? t('Working…') : t('Restart')}</button>
+        </div>
+      )}
 
       <div className="detail">
         <Card title={t('Overview')}>
@@ -253,9 +281,7 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
 
         <Card
           title={t('Compute')}
-          extra={(vm.spec?.preference || vm.spec?.instancetype) && (
-            <button className="btn btn-sm" onClick={() => setChanging(true)} title={t('Change the OS profile or the size')}>{t('Change…')}</button>
-          )}
+          extra={<button className="btn btn-sm" onClick={() => setChanging(true)} title={t('Change the size or the OS profile')}>{t('Change…')}</button>}
         >
           <KV rows={[
             ['vCPU', size.cpu !== undefined && (
