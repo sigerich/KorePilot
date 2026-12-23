@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
-import { IconChevron, IconTrash } from './Icons';
+import { IconChevron, IconTrash, IconX } from './Icons';
 import { ACTIONS, Confirm, runAction, TermKind, VmActions } from './actions';
 import { k8s, R, useCan } from './k8s';
 import { IconCamera } from './Icons';
@@ -10,10 +10,11 @@ import { MetricsCard } from './Metrics';
 import { ChangeSize } from './VmSize';
 import { AddDisk } from './DiskAdd';
 import { RemoveButton, RemoveDisk } from './DiskRemove';
+import { AddGpu, RemoveGpu, useDevices } from './Gpu';
 import { AddNic, RemoveNic } from './Nic';
 import { GrowButton, GrowDisk } from './DiskResize';
 import { q } from './prom';
-import { age, bytes, Condition, devicesOf, fmtBytes, pendingRestart, RUN_STRATEGY_HELP, runStrategy, sizing, tone, vcpus, VM, VMI } from './vm';
+import { age, bytes, Condition, fmtBytes, pendingRestart, RUN_STRATEGY_HELP, specNics, runStrategy, sizing, tone, vcpus, VM, VMI } from './vm';
 import { t } from './i18n';
 import { parseTags, TAG_PREFIX, tagLabels, tagsOf, tagText } from './tags';
 
@@ -153,6 +154,8 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<string>();
   const [addingNic, setAddingNic] = useState(false);
+  const [addingGpu, setAddingGpu] = useState(false);
+  const [removingGpu, setRemovingGpu] = useState<string>();
   const [removingNic, setRemovingNic] = useState<string>();
   const canPatch = useCan(ctx, ns, 'patch', R.vms, name);
   // Changes that wait for a restart (Change…, the YAML, kubectl), with a button to restart now.
@@ -188,8 +191,7 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
   // ones the spec no longer has (removed, waiting for a restart); guest-only ones (cilium, lxc…) behind a toggle.
   const ifaces = vmi?.status?.interfaces ?? [];
   const extra = ifaces.filter((i) => !i.name);
-  const specIfaces: any[] = dom.devices?.interfaces ?? [];
-  const nets: any[] = tpl.networks ?? [];
+  const { ifaces: specIfaces, nets, implicit: implicitNic } = specNics(vm);
   const nicRows = [
     ...specIfaces.filter((x) => x.state !== 'absent').map((x) => {
       const st = ifaces.find((i) => i.name === x.name);
@@ -206,6 +208,28 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
       key: i.name!, spec: false, st: i, net: '', mac: i.mac, pending: false,
     })),
   ];
+
+  // Passed-through devices: the VM spec's entries joined with the running instance's by name. An entry only the
+  // instance has is being removed, unless the VM has an instancetype (which may bring devices of its own).
+  const { devices: nodeDevices } = useDevices(ctx, !!canPatch);
+  const devGroups = (() => {
+    type E = { name: string; inTpl: boolean; live: boolean };
+    const m = new Map<string, { kind: 'gpu' | 'host'; resource: string; entries: E[] }>();
+    const put = (list: any[] | undefined, kind: 'gpu' | 'host', tplSide: boolean) =>
+      (list ?? []).forEach((g) => {
+        const key = `${kind}|${g.deviceName}`;
+        const grp = m.get(key) ?? { kind, resource: g.deviceName as string, entries: [] as E[] };
+        let e = grp.entries.find((x) => x.name === g.name);
+        if (!e) grp.entries.push((e = { name: g.name, inTpl: false, live: false }));
+        if (tplSide) e.inTpl = true; else e.live = true;
+        m.set(key, grp);
+      });
+    put(dom.devices?.gpus, 'gpu', true);
+    put(dom.devices?.hostDevices, 'host', true);
+    put(vmi?.spec?.domain?.devices?.gpus, 'gpu', false);
+    put(vmi?.spec?.domain?.devices?.hostDevices, 'host', false);
+    return [...m.values()];
+  })();
 
   // Disks: spec disks joined with their volume source and the live volume status.
   const vols: any[] = tpl.volumes ?? [];
@@ -278,6 +302,8 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
       {changing && <ChangeSize ctx={ctx} vm={vm} vmi={vmi} running={!!vmi} onClose={() => setChanging(false)} onError={onError} />}
       {adding && <AddDisk ctx={ctx} vm={vm} vms={vms} running={!!vmi} onClose={() => setAdding(false)} onError={onError} />}
       {removing && <RemoveDisk ctx={ctx} vm={vm} vms={vms} disk={removing} running={!!vmi} onClose={() => setRemoving(undefined)} onError={onError} />}
+      {addingGpu && <AddGpu ctx={ctx} vm={vm} vmi={vmi} onClose={() => setAddingGpu(false)} onError={onError} />}
+      {removingGpu && <RemoveGpu ctx={ctx} vm={vm} vmi={vmi} gpu={removingGpu} onClose={() => setRemovingGpu(undefined)} onError={onError} />}
       {addingNic && <AddNic ctx={ctx} vm={vm} vmi={vmi} vms={vms} onClose={() => setAddingNic(false)} onError={onError} />}
       {removingNic && <RemoveNic ctx={ctx} vm={vm} vmi={vmi} iface={removingNic} onClose={() => setRemovingNic(undefined)} onError={onError} />}
       {growing && <GrowDisk ctx={ctx} ns={ns} claim={growing.claim} disk={growing.disk} target={growing.target} running={!!vmi} onClose={() => setGrowing(undefined)} />}
@@ -317,7 +343,12 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
 
         <Card
           title={t('Compute')}
-          extra={<button className="btn btn-sm" onClick={() => setChanging(true)} title={t('Change the vCPUs and memory')}>{t('Change…')}</button>}
+          extra={
+            <span className="card-extras">
+              {canPatch && nodeDevices.size > 0 && <button className="btn btn-sm" onClick={() => setAddingGpu(true)} title={t('Pass a GPU or another device through to the VM')}>{t('Add GPU…')}</button>}
+              <button className="btn btn-sm" onClick={() => setChanging(true)} title={t('Change the vCPUs and memory')}>{t('Change…')}</button>
+            </span>
+          }
         >
           <KV rows={[
             ['vCPU', size.cpu !== undefined && (
@@ -325,9 +356,19 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
             )],
             [t('CPU model'), dom.cpu?.model],
             [t('Memory'), size.mem],
-            ...devicesOf(vm, vmi).map((x): [string, React.ReactNode] => [
+            ...devGroups.map((x): [string, React.ReactNode] => [
               x.kind === 'gpu' ? 'GPU' : t('Host device'),
-              <span>{x.count}× <span className="mono">{x.resource}</span> <span className="muted sub">{x.names.join(', ')}</span></span>,
+              <span className="dev-row">
+                {x.entries.filter((e) => e.inTpl || vm.spec?.instancetype).length}× <span className="mono">{x.resource}</span>
+                {x.entries.map((e) => (
+                  <span key={e.name} className="chip dev-chip">
+                    {e.name}
+                    {vmi && e.inTpl && !e.live && <span className="pill warn" title={t('In the VM, not in the guest yet: it comes with a restart')}>{t('pending')}</span>}
+                    {vmi && !e.inTpl && !vm.spec?.instancetype && <span className="pill warn" title={t('Out of the VM; the running instance still has it until a restart')}>{t('removed')}</span>}
+                    {e.inTpl && canPatch && <button className="chip-x" title={t('Remove {name}', { name: e.name })} onClick={() => setRemovingGpu(e.name)}><IconX /></button>}
+                  </span>
+                ))}
+              </span>,
             ]),
             [t('Overhead'), fmtBytes(bytes(vmi?.status?.memory?.memoryOverhead))],
             [t('Instance type'), vm.spec?.instancetype?.name],
@@ -422,7 +463,7 @@ export function VmDetail({ ctx, vm, vmi, vms, snaps, snapVersion, onSnapshot, on
                       : r.st?.linkState && <span className={`pill ${r.st.linkState === 'up' ? 'live' : 'down'}`}>{r.st.linkState}</span>}
                   </td>
                   <td className="col-actions">
-                    {r.spec && canPatch && <button className="icon-btn danger" title={t('Remove NIC')} onClick={() => setRemovingNic(r.key)}><IconTrash /></button>}
+                    {r.spec && canPatch && !implicitNic && <button className="icon-btn danger" title={t('Remove NIC')} onClick={() => setRemovingNic(r.key)}><IconTrash /></button>}
                   </td>
                 </tr>
               ))}

@@ -91,7 +91,8 @@ Open a VM from the list to see everything about it, in cards:
   labels, and its **tags**: **Edit** changes them (same form as in the wizard; **Esc** cancels). It is there only
   if your account may change the VM.
 - **Compute**: vCPUs and their layout, CPU model, memory, GPUs and host devices, the size (instancetype) and OS
-  profile (preference). **Change…** changes the size: see below.
+  profile (preference). **Change…** changes the size: see below. **Add GPU…** passes a GPU through to the VM,
+  and the × on one takes it out (see [GPUs](#add-gpu)).
 - **Guest OS**: OS, kernel, hostname, time zone, logged-in users and filesystems with their usage. Needs the
   **QEMU guest agent** running in the VM; without it the card says so.
 - **Disks** and **Network**: each disk with its source and size; each network interface with its MAC and IP
@@ -285,6 +286,20 @@ As when adding one, KubeVirt applies it at the VM's **next start**: tick **Resta
 until then the VM page shows **Waiting for a restart**. The dialog warns when the VM boots from the disk (it
 won't start without it) and when it is the cloud-init disk. Removing a disk needs the right to change the VM;
 deleting it, the right to delete PVCs or DataVolumes.
+
+<a id="add-gpu"></a>
+### GPUs
+
+On the VM page, **Compute → Add GPU…** passes GPUs (or other devices the nodes advertise, such as
+`nvidia.com/L40S`) through to the VM, whole: pick the device and the count. The dialog says how many are free on
+one node (a VM needs all its cards on the same node); a running VM's own cards count as free for it, since a
+restart gives them back first. When too few are free, it warns: the VM would stay pending after the restart until
+enough are.
+
+KubeVirt passes devices through only when the VM starts: tick **Restart now**, or the card comes at the next
+restart (the Compute card marks it **pending** until then). The × on a GPU removes it, again at the next start;
+the card is then free for other VMs. A VM with a passed-through card can't live-migrate. In the guest, install the
+vendor's driver (on Ubuntu, `sudo ubuntu-drivers install`, then reboot). Both need the right to change the VM.
 
 <a id="add-nic"></a>
 ### Network interfaces

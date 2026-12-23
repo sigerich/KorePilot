@@ -158,6 +158,17 @@ export function wanted(d: any) {
  * RestartRequired condition (instancetype, preference or any other change it can't apply live).
  * Undefined when nothing does, or the VM isn't running.
  */
+/**
+ * The VM's NICs: its interfaces and networks, or, when it declares none, the one KubeVirt adds by itself (the pod
+ * network, masquerade, named "default") unless autoattachPodInterface is false. `implicit`: that added one.
+ */
+export function specNics(v: VM): { ifaces: any[]; nets: any[]; implicit: boolean } {
+  const s = v.spec?.template?.spec ?? {};
+  const ifaces: any[] = s.domain?.devices?.interfaces ?? [];
+  if (ifaces.length || s.domain?.devices?.autoattachPodInterface === false) return { ifaces, nets: s.networks ?? [], implicit: false };
+  return { ifaces: [{ name: 'default', masquerade: {} }], nets: [{ name: 'default', pod: {} }], implicit: true };
+}
+
 export function pendingRestart(v: VM, vmi?: VMI) {
   if (!vmi || vmi.status?.phase !== 'Running') return undefined;
   const items: string[] = [];
@@ -176,11 +187,16 @@ export function pendingRestart(v: VM, vmi?: VMI) {
     .filter((x: any) => x.persistentVolumeClaim?.hotpluggable || x.dataVolume?.hotpluggable).map((x: any) => x.name));
   vmDisks.forEach((d) => !vmiDisks.has(d) && items.push(t('Disk {name} added', { name: d })));
   vmiDisks.forEach((d) => !vmDisks.has(d) && !hot.has(d) && items.push(t('Disk {name} removed', { name: d })));
+  // GPUs and host devices: KubeVirt passes them through at start only.
+  const devNames = (d: any) => new Set<string>([...(d?.devices?.gpus ?? []), ...(d?.devices?.hostDevices ?? [])].map((g: any) => g.name));
+  const wantDev = devNames(v.spec?.template?.spec?.domain), haveDev = devNames(vmi.spec?.domain);
+  wantDev.forEach((n) => !haveDev.has(n) && items.push(t('{name} added', { name: n })));
+  if (!v.spec?.instancetype) haveDev.forEach((n) => !wantDev.has(n) && items.push(t('{name} removed', { name: n })));
   // NICs: the spec's (but those being unplugged) against what the guest has, once the instance reports its devices.
   const st = vmi.status?.interfaces ?? [];
   if (st.some((i) => (i.infoSource ?? '').includes('domain'))) {
     const inGuest = new Set(st.filter((i) => i.name && (i.infoSource ?? '').includes('domain')).map((i) => i.name!));
-    const wantNics = ((v.spec?.template?.spec?.domain?.devices?.interfaces ?? []) as any[]).filter((x) => x.state !== 'absent').map((x) => x.name as string);
+    const wantNics = specNics(v).ifaces.filter((x) => x.state !== 'absent').map((x) => x.name as string);
     wantNics.forEach((n) => !inGuest.has(n) && items.push(t('NIC {name} added', { name: n })));
     inGuest.forEach((n) => !wantNics.includes(n) && items.push(t('NIC {name} removed', { name: n })));
   }

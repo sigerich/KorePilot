@@ -92,6 +92,7 @@ Ouvrez une VM depuis la liste pour tout voir d'elle, en cartes :
   l'assistant ; **Échap** annule). Le lien n'apparaît que si votre compte peut modifier la VM.
 - **Calcul** : les vCPU et leur répartition, le modèle de CPU, la mémoire, les GPU et périphériques de l'hôte, la
   taille (instancetype) et le profil d'OS (preference). **Modifier…** change la taille : voir ci-dessous.
+  **Ajouter un GPU…** transmet un GPU à la VM, et le × d'un GPU le retire (voir [GPU](#add-gpu)).
 - **OS invité** : OS, noyau, nom d'hôte, fuseau horaire, utilisateurs connectés et systèmes de fichiers avec
   leur occupation. Nécessite l'**agent invité QEMU** dans la VM ; sans lui, la carte le signale.
 - **Disques** et **Réseau** : chaque disque avec sa source et sa taille ; chaque interface réseau avec son
@@ -307,6 +308,21 @@ maintenant** pour redémarrer tout de suite ; d'ici là, la page de la VM affich
 La fenêtre prévient quand la VM démarre sur ce disque (elle ne démarrera plus sans lui) et quand c'est le disque
 cloud-init. Retirer un disque demande le droit de modifier la VM ; le supprimer, celui de supprimer les PVC ou les
 DataVolumes.
+
+<a id="add-gpu"></a>
+### GPU
+
+Sur la page de la VM, **Calcul → Ajouter un GPU…** transmet des GPU (ou d'autres périphériques annoncés par les
+nœuds, comme `nvidia.com/L40S`) à la VM, entiers : choisissez le périphérique et le nombre. La fenêtre indique
+combien sont libres sur un même nœud (une VM a besoin de toutes ses cartes sur le même nœud) ; les cartes d'une VM
+en marche comptent comme libres pour elle, puisqu'un redémarrage les lui rend d'abord. S'il y en a trop peu, elle
+prévient : la VM resterait en attente après le redémarrage jusqu'à ce qu'assez se libèrent.
+
+KubeVirt ne transmet les périphériques qu'au démarrage de la VM : cochez **Redémarrer <nom> maintenant**, sinon la
+carte arrive au prochain redémarrage (la carte Calcul l'indique **en attente** d'ici là). Le × d'un GPU le retire,
+là aussi au prochain démarrage ; la carte est alors libre pour d'autres VM. Une VM avec une carte transmise ne peut
+pas migrer à chaud. Dans l'invité, installez le pilote du fabricant (sous Ubuntu, `sudo ubuntu-drivers install`,
+puis redémarrez). Les deux demandent le droit de modifier la VM.
 
 <a id="add-nic"></a>
 ### Interfaces réseau

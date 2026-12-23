@@ -706,3 +706,8 @@ td.col-actions { white-space: nowrap; }
 .inline-check input { accent-color: var(--accent); margin: 0; }
 .card-extras { display: inline-flex; align-items: center; gap: 12px; }
 .nic-how { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.dev-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dev-chip { display: inline-flex; align-items: center; gap: 4px; }
+.chip-x { border: 0; background: none; padding: 0; margin-left: 2px; color: var(--muted); cursor: pointer; display: inline-flex; }
+.chip-x:hover { color: var(--danger); }
+.chip-x svg { width: 12px; height: 12px; }

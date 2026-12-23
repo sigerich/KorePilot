@@ -13,7 +13,7 @@ import { IconX } from './Icons';
 import { k8s, KObj } from './k8s';
 import { t } from './i18n';
 import { CopyButton, Field, HelpLink } from './ui';
-import { VM, VMI } from './vm';
+import { specNics, VM, VMI } from './vm';
 import { nextMac } from './Wizard';
 
 const NAME_RE = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
@@ -96,8 +96,10 @@ export function AddNic({ ctx, vm, vmi, vms, onClose, onError }: {
   const spec = vm.spec?.template?.spec ?? {};
   const ifaces: any[] = spec.domain?.devices?.interfaces ?? [];
   const nets: any[] = spec.networks ?? [];
-  const taken = new Set([...ifaces, ...nets].map((x) => x.name as string));
-  const hasPod = nets.some((n) => n.pod);
+  // A VM that declares no NIC gets the pod network from KubeVirt; declaring one would drop it, so it is written out.
+  const { ifaces: allIfaces, nets: allNets, implicit } = specNics(vm);
+  const taken = new Set([...allIfaces, ...allNets].map((x) => x.name as string));
+  const hasPod = allNets.some((n) => n.pod);
 
   const nads = useQuery({
     queryKey: ['nads', ctx, ns],
@@ -145,9 +147,9 @@ export function AddNic({ ctx, vm, vmi, vms, onClose, onError }: {
       const dev = '/spec/template/spec/domain/devices';
       await patchVm(ctx, vm, [
         spec.domain?.devices
-          ? ifaces.length ? { op: 'add', path: `${dev}/interfaces/-`, value: iface } : { op: 'add', path: `${dev}/interfaces`, value: [iface] }
-          : { op: 'add', path: dev, value: { interfaces: [iface] } },
-        nets.length ? { op: 'add', path: '/spec/template/spec/networks/-', value: nw } : { op: 'add', path: '/spec/template/spec/networks', value: [nw] },
+          ? ifaces.length ? { op: 'add', path: `${dev}/interfaces/-`, value: iface } : { op: 'add', path: `${dev}/interfaces`, value: [...(implicit ? allIfaces : []), iface] }
+          : { op: 'add', path: dev, value: { interfaces: [...(implicit ? allIfaces : []), iface] } },
+        nets.length ? { op: 'add', path: '/spec/template/spec/networks/-', value: nw } : { op: 'add', path: '/spec/template/spec/networks', value: [...(implicit ? allNets : []), nw] },
       ]);
       const note = running ? await apply(ctx, vm, howNow) : undefined;
       onError(undefined);
