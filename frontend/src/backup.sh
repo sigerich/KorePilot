@@ -24,6 +24,18 @@ PVCS="$API/api/v1/namespaces/$NS/persistentvolumeclaims"
 N=${RUN##*-} # the run's number: for a schedule, the minute it was due (both CronJobs' Jobs get the same)
 
 r() { restic --retry-lock 30m "$@"; }
+# For what needs the repository to itself. A pod that was killed leaves its lock; restic takes it for dead after 30
+# minutes, and only when asked: so ask again while waiting (11: locked).
+alone() {
+  i=0
+  while :; do
+    restic unlock --quiet || true
+    rc=0
+    restic --retry-lock 1m "$@" || rc=$?
+    i=$((i + 1))
+    [ $rc = 11 ] && [ $i -lt 60 ] || return $rc
+  done
+}
 trust() { cat "$SA/ca.crt" >>/etc/ssl/certs/ca-certificates.crt; }
 api() { wget -q -O - --header "Authorization: Bearer $(cat "$SA/token")" "$@"; }
 post() { api --header 'Content-Type: application/json' --post-data "$1" "$2"; }
@@ -125,7 +137,7 @@ backup)
       | map({ids: map(.id), time: (map(.time) | max), done: any(.[]; .paths == ["/vm.json"])})
       | (map(select(.done)) | sort_by(.time) | reverse | .[$keep:]) + map(select(.done | not))
       | .[].ids[]')
-    [ -z "$old" ] || r forget --prune $old
+    [ -z "$old" ] || alone forget --prune $old
   fi
   echo "== done"
   ;;
@@ -168,6 +180,6 @@ list)
   else echo 'KP-LIST []'; fi
   ;;
 delete)
-  r forget --prune $IDS
+  alone forget --prune $IDS
   ;;
 esac
