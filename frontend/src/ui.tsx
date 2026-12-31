@@ -16,6 +16,38 @@ export function Field({ label, hint, children, wide }: { label: string; hint?: R
   );
 }
 
+type Aged = { metadata: { creationTimestamp?: string } };
+type AgeOrder = '' | 'new' | 'old';
+/**
+ * Sorts a list by age from its Age header (AgeTh): newest first, oldest first, then the order it came in; a list that
+ * is always by age (byAge) only turns around. The choice is kept in the browser, per id.
+ */
+export function useAgeSort(id: string, byAge = false) {
+  const key = `korepilot.sort.${id}`;
+  const cycle: AgeOrder[] = byAge ? ['new', 'old'] : ['', 'new', 'old'];
+  const [order, setOrder] = useState(() => cycle.find((o) => o === localStorage.getItem(key)) ?? cycle[0]);
+  const next = () => {
+    const o = cycle[(cycle.indexOf(order) + 1) % cycle.length];
+    setOrder(o);
+    localStorage.setItem(key, o);
+  };
+  const sort = <T extends Aged>(xs: T[]): T[] => {
+    if (!order) return xs;
+    const at = (o: T) => o.metadata.creationTimestamp ?? '';
+    return [...xs].sort((a, b) => (order === 'new' ? at(b).localeCompare(at(a)) : at(a).localeCompare(at(b))));
+  };
+  return { order, next, sort };
+}
+export function AgeTh({ by, label = 'Age', className }: { by: ReturnType<typeof useAgeSort>; label?: string; className?: string }) {
+  return (
+    <th className={className} aria-sort={by.order === 'new' ? 'ascending' : by.order === 'old' ? 'descending' : undefined}>
+      <button className="th-sort" onClick={by.next} title={by.order === 'new' ? t('Newest first') : by.order === 'old' ? t('Oldest first') : t('Sort by age')}>
+        {t(label)}<span aria-hidden>{by.order === 'new' ? '▲' : by.order === 'old' ? '▼' : '↕'}</span>
+      </button>
+    </th>
+  );
+}
+
 export function Card({ title, children, full, extra }: { title: string; children: ReactNode; full?: boolean; extra?: ReactNode }) {
   return (
     <section className={`card ${full ? 'full' : ''}`}>

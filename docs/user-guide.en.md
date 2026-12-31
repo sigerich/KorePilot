@@ -487,7 +487,8 @@ node takes no new VMs.
 
 Choose **Kubernetes** at the top of the sidebar to see what else runs on the cluster: Deployments, StatefulSets,
 DaemonSets, Jobs, CronJobs and Pods. Pick a namespace at the top right, or keep *All namespaces*, and filter by
-name or image.
+name or image. Click **Age** in a list's header to sort it: newest first, then oldest first, then the usual order.
+The other lists with an age (disks, networks, services, snapshots…) do the same.
 
 Click a name for its page: status, pods, containers, conditions, labels and events. **YAML** shows its
 definition, which you can [edit](#yaml) if your account may update it.

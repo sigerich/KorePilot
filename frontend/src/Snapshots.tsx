@@ -10,7 +10,7 @@ import { stringify } from 'yaml';
 import { IconCamera, IconPlus, IconRestore, IconSearch, IconTrash, IconX } from './Icons';
 import { k8s, KObj, Res } from './k8s';
 import { t } from './i18n';
-import { Card, Field, HelpLink } from './ui';
+import { AgeTh, Card, Field, HelpLink, useAgeSort } from './ui';
 import { age, Condition, VM, VMI } from './vm';
 import { nextIp, nextMac, nextName, staticAddrs } from './Wizard';
 
@@ -361,7 +361,8 @@ export function SnapshotTable({ ctx, ns, version, snaps, vms, vmis, showVm, onEr
   const [restoring, setRestoring] = useState<VMSnap>();
   const [deleting, setDeleting] = useState<VMSnap>();
   const [busy, setBusy] = useState(false);
-  const sorted = [...snaps].sort((a, b) => (b.metadata.creationTimestamp ?? '').localeCompare(a.metadata.creationTimestamp ?? ''));
+  const byAge = useAgeSort('snapshots', true);
+  const sorted = byAge.sort(snaps);
   const cols = showVm ? 7 : 6;
 
   const remove = async (s: VMSnap) => {
@@ -387,7 +388,7 @@ export function SnapshotTable({ ctx, ns, version, snaps, vms, vmis, showVm, onEr
             <th>{t('Status')}</th>
             <th>{t('Consistency')}</th>
             <th>{t('Volumes')}</th>
-            <th>{t('Taken')}</th>
+            <AgeTh by={byAge} label="Taken" />
             <th className="col-actions" />
           </tr>
         </thead>
@@ -443,7 +444,8 @@ export function SnapshotTable({ ctx, ns, version, snaps, vms, vmis, showVm, onEr
 function RestoreTable({ ctx, ns, version, restores, onError }: { ctx: string; ns: string; version: string; restores: VMRestore[]; onError: (m?: string) => void }) {
   const [deleting, setDeleting] = useState<VMRestore>();
   const [busy, setBusy] = useState(false);
-  const sorted = [...restores].sort((a, b) => (b.metadata.creationTimestamp ?? '').localeCompare(a.metadata.creationTimestamp ?? ''));
+  const byAge = useAgeSort('restores', true);
+  const sorted = byAge.sort(restores);
 
   const remove = async (r: VMRestore) => {
     setBusy(true);
@@ -462,7 +464,7 @@ function RestoreTable({ ctx, ns, version, restores, onError }: { ctx: string; ns
     <>
       <table className="mini">
         <thead>
-          <tr><th>{t('Name')}</th><th>VM</th><th>{t('Snapshot')}</th><th>{t('Status')}</th><th>{t('Message')}</th><th>{t('Age')}</th><th className="col-actions" /></tr>
+          <tr><th>{t('Name')}</th><th>VM</th><th>{t('Snapshot')}</th><th>{t('Status')}</th><th>{t('Message')}</th><AgeTh by={byAge} /><th className="col-actions" /></tr>
         </thead>
         <tbody>
           {sorted.map((r) => {

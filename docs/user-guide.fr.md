@@ -529,7 +529,9 @@ déterminent où une VM d'un modèle de CPU donné peut tourner ou migrer), cart
 
 Choisissez **Kubernetes** en haut de la barre latérale pour voir ce qui tourne d'autre sur le cluster :
 Deployments, StatefulSets, DaemonSets, Jobs, CronJobs et Pods. Choisissez un namespace en haut à droite, ou
-gardez *Tous les namespaces*, et filtrez par nom ou par image.
+gardez *Tous les namespaces*, et filtrez par nom ou par image. Cliquez sur
+**Âge** dans l'en-tête d'une liste pour la trier : les plus récents d'abord, puis les plus anciens, puis l'ordre
+habituel. Les autres listes avec un âge (disques, réseaux, services, snapshots…) font de même.
 
 Cliquez sur un nom pour ouvrir sa page : état, pods, conteneurs, conditions, labels et événements. **YAML**
 montre sa définition, que vous pouvez [modifier](#yaml) si votre compte en a le droit.

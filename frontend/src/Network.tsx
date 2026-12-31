@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react';
 import { IconNetwork, IconServer } from './Icons';
 import { KObj } from './k8s';
-import { Card, HelpLink } from './ui';
+import { AgeTh, Card, HelpLink, useAgeSort } from './ui';
 import { age, tone, VM, VMI } from './vm';
 import { t } from './i18n';
 
@@ -169,6 +169,7 @@ export function NetworkView({ vms, vmis, nads, svcs, pols, ns }: {
   ns: string;
 }) {
   const [open, setOpen] = useState<string>();
+  const byAge = useAgeSort('networks');
   const ifaces = interfaces(vms, vmis);
   const usedNets = [...new Set(ifaces.map((f) => f.network))];
   const nets = [...new Set([...usedNets.filter((n) => n === POD_NET), ...(nads ?? []).map((n) => n.metadata.name), ...usedNets])];
@@ -190,7 +191,7 @@ export function NetworkView({ vms, vmis, nads, svcs, pols, ns }: {
 
         <Card title={t('Networks')} full>
           <table className="mini">
-            <thead><tr><th>{t('Name')}</th><th>{t('Type')}</th><th>{t('Host link')}</th><th>VLAN</th><th>IPAM</th><th>{t('Subnet')}</th><th>MTU</th><th className="col-num">{t('VMs')}</th><th>{t('Age')}</th></tr></thead>
+            <thead><tr><th>{t('Name')}</th><th>{t('Type')}</th><th>{t('Host link')}</th><th>VLAN</th><th>IPAM</th><th>{t('Subnet')}</th><th>MTU</th><th className="col-num">{t('VMs')}</th><AgeTh by={byAge} /></tr></thead>
             <tbody>
               {ifaces.some((f) => f.network === POD_NET) && (
                 <tr>
@@ -201,7 +202,7 @@ export function NetworkView({ vms, vmis, nads, svcs, pols, ns }: {
                   <td />
                 </tr>
               )}
-              {(nads ?? []).map((n) => {
+              {byAge.sort(nads ?? []).map((n) => {
                 const c = cni(n);
                 const users = new Set(ifaces.filter((f) => f.network === n.metadata.name).map((f) => f.vm.metadata.name));
                 const isOpen = open === n.metadata.name;

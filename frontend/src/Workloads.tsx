@@ -8,7 +8,7 @@ import { t } from './i18n';
 import { IconChevron, IconClock, IconCode, IconCube, IconLayers, IconRefresh, IconScale, IconSearch, IconX } from './Icons';
 import { base, k8s, KObj, R, Res, resPath, unauthorized, useCan, useWatchList } from './k8s';
 import { NodeLink } from './Nodes';
-import { Card, Field, HelpLink, KV } from './ui';
+import { AgeTh, Card, Field, HelpLink, KV, useAgeSort } from './ui';
 import { YamlDrawer } from './YamlDrawer';
 import { age, Condition } from './vm';
 
@@ -187,11 +187,13 @@ function WorkloadList({ ctx, kind, fixedNs }: { ctx: string; kind: Kind; fixedNs
   const [logsOf, setLogsOf] = useState<KObj>();
   const list = useWatchList<KObj>(ctx, def.res, ns || undefined);
 
+  const byAge = useAgeSort('workloads');
+
   const q = filter.trim().toLowerCase();
   const all = list.data?.items ?? [];
   const vmPods = kind === 'pods' ? all.filter(vmOfPod).length : 0;
-  const shown = all.filter((o) => (kind !== 'pods' || withVms || !vmOfPod(o))
-    && (!q || o.metadata.name.toLowerCase().includes(q) || images(kind, o).some((i) => i.toLowerCase().includes(q))));
+  const shown = byAge.sort(all.filter((o) => (kind !== 'pods' || withVms || !vmOfPod(o))
+    && (!q || o.metadata.name.toLowerCase().includes(q) || images(kind, o).some((i) => i.toLowerCase().includes(q)))));
   const pods = kind === 'pods', cron = kind === 'cronjobs';
   const canLogs = useCan(ctx, ns, 'get', KINDS.pods.res, '', 'log', pods);
 
@@ -232,7 +234,7 @@ function WorkloadList({ ctx, kind, fixedNs }: { ctx: string; kind: Kind; fixedNs
                 {cron ? <><th>{t('Schedule')}</th><th>{t('Last run')}</th></> : <th className="col-num">{kind === 'jobs' ? t('Completions') : t('Ready')}</th>}
                 {pods && <><th className="col-num">{t('Restarts')}</th><th className="hide-sm">{t('Node')}</th><th className="hide-sm">IP</th></>}
                 {!pods && <th className="hide-sm">{t('Images')}</th>}
-                <th className="col-num">{t('Age')}</th>
+                <AgeTh by={byAge} className="col-num" />
                 {pods && <th className="col-actions" />}
               </tr>
             </thead>
@@ -355,17 +357,18 @@ function ActionDialog({ ctx, kind, o, action, onClose, onDone }: { ctx: string; 
 
 function ChildTable({ kind, items, onLogs }: { kind: 'pods' | 'jobs'; items: KObj[]; onLogs?: (p: KObj) => void }) {
   const pods = kind === 'pods';
+  const byAge = useAgeSort('children', true);
   return (
     <table className="mini">
       <thead>
         <tr>
           <th>{t('Name')}</th><th>{t('Status')}</th><th className="col-num">{pods ? t('Ready') : t('Completions')}</th>
           {pods && <><th className="col-num">{t('Restarts')}</th><th>{t('Node')}</th><th>IP</th></>}
-          <th className="col-num">{t('Age')}</th>{pods && <th />}
+          <AgeTh by={byAge} className="col-num" />{pods && <th />}
         </tr>
       </thead>
       <tbody>
-        {items.map((p) => (
+        {byAge.sort(items).map((p) => (
           <tr key={p.metadata.uid}>
             <td><a className="link" href={wlHref(kind, p.metadata.namespace, p.metadata.name)}>{p.metadata.name}</a></td>
             <td><Pill s={workloadStatus(kind, p)} /></td>
@@ -401,8 +404,7 @@ function WorkloadDetail({ ctx, kind, ns, name, vmNs }: { ctx: string; kind: Kind
     refetchInterval: 5_000,
     queryFn: async () => {
       const l = await k8s<{ items: KObj[] }>(ctx, `${resPath(KINDS[child!].res, ns)}${selector ? `?labelSelector=${encodeURIComponent(selector)}` : ''}`);
-      const items = child === 'jobs' ? l.items.filter((j) => j.metadata.ownerReferences?.some((r) => r.uid === uid)) : l.items;
-      return items.sort((a, b) => (b.metadata.creationTimestamp ?? '').localeCompare(a.metadata.creationTimestamp ?? ''));
+      return child === 'jobs' ? l.items.filter((j) => j.metadata.ownerReferences?.some((r) => r.uid === uid)) : l.items;
     },
   });
   const events = useQuery({

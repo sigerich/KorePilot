@@ -7,7 +7,7 @@ import { t } from './i18n';
 import { IconLayers, IconNetwork, IconSearch } from './Icons';
 import { k8s, KObj, R, Res, resPath } from './k8s';
 import { Service } from './Network';
-import { Card, HelpLink } from './ui';
+import { AgeTh, Card, HelpLink, useAgeSort } from './ui';
 import { age, Condition } from './vm';
 import { KIND_LIST, KINDS, NS_KEY, NsPicker } from './Workloads';
 import { YamlDrawer } from './YamlDrawer';
@@ -199,6 +199,7 @@ export function K8sNetwork({ ctx, fixedNs, vmNs }: { ctx: string; fixedNs?: stri
   const [filter, setFilter] = useState('');
   const qc = useQueryClient();
   const [yaml, setYaml] = useState<KObj>();
+  const gwAge = useAgeSort('gateways'), routeAge = useAgeSort('routes'), svcAge = useAgeSort('services');
 
   // Which Gateway API version the cluster serves; null when it has none.
   const gwApi = useQuery({
@@ -304,9 +305,9 @@ export function K8sNetwork({ ctx, fixedNs, vmNs }: { ctx: string; fixedNs?: stri
                   : !gws.length ? <p className="muted">{ns ? t('No Gateways in {ns}.', { ns }) : t('No Gateways.')}</p>
                     : (
                       <table className="mini">
-                        <thead><tr><th>{t('Name')}</th>{nsCol && <th>{t('Namespace')}</th>}<th>{t('Class')}</th><th>{t('Addresses')}</th><th>{t('Listeners')}</th><th>{t('Status')}</th><th className="col-num">{t('Routes')}</th><th>{t('Age')}</th></tr></thead>
+                        <thead><tr><th>{t('Name')}</th>{nsCol && <th>{t('Namespace')}</th>}<th>{t('Class')}</th><th>{t('Addresses')}</th><th>{t('Listeners')}</th><th>{t('Status')}</th><th className="col-num">{t('Routes')}</th><AgeTh by={gwAge} /></tr></thead>
                         <tbody>
-                          {gws.map((g) => {
+                          {gwAge.sort(gws).map((g) => {
                             const ls = new Map((g.status?.listeners ?? []).map((l) => [l.name, l]));
                             return (
                               <tr key={g.metadata.uid}>
@@ -342,9 +343,9 @@ export function K8sNetwork({ ctx, fixedNs, vmNs }: { ctx: string; fixedNs?: stri
                 : !shownRoutes.length ? <p className="muted">{ns ? t('No HTTPRoutes or GRPCRoutes in {ns}.', { ns }) : t('No HTTPRoutes or GRPCRoutes.')}</p>
                   : (
                     <table className="mini">
-                      <thead><tr><th>{t('Name')}</th>{nsCol && <th>{t('Namespace')}</th>}<th>{t('Type')}</th><th>{t('Gateways')}</th><th>{t('Hostnames')}</th><th>{t('Rules')}</th><th>{t('Age')}</th></tr></thead>
+                      <thead><tr><th>{t('Name')}</th>{nsCol && <th>{t('Namespace')}</th>}<th>{t('Type')}</th><th>{t('Gateways')}</th><th>{t('Hostnames')}</th><th>{t('Rules')}</th><AgeTh by={routeAge} /></tr></thead>
                       <tbody>
-                        {shownRoutes.map((r) => (
+                        {routeAge.sort(shownRoutes).map((r) => (
                           <tr key={r.metadata.uid}>
                             <td><button className="name" onClick={() => setYaml({ apiVersion: gwApiVersion, ...r })}><IconNetwork /><span>{r.metadata.name}</span></button></td>
                             {nsCol && <td className="muted">{r.metadata.namespace}</td>}
@@ -376,11 +377,11 @@ export function K8sNetwork({ ctx, fixedNs, vmNs }: { ctx: string; fixedNs?: stri
                 <thead>
                   <tr>
                     <th>{t('Name')}</th>{nsCol && <th>{t('Namespace')}</th>}<th>{t('Type')}</th><th>Cluster IP</th><th>{t('External')}</th><th>{t('Ports')}</th>
-                    <th className="col-num" title={t('Ready pods / all')}>{t('Endpoints')}</th><th>{t('Workloads')}</th>{ver && <th>{t('Gateways')}</th>}<th>{t('Age')}</th>
+                    <th className="col-num" title={t('Ready pods / all')}>{t('Endpoints')}</th><th>{t('Workloads')}</th>{ver && <th>{t('Gateways')}</th>}<AgeTh by={svcAge} />
                   </tr>
                 </thead>
                 <tbody>
-                  {svcs.map((s) => {
+                  {svcAge.sort(svcs).map((s) => {
                     const ws = [...(back.get(okey(s))?.values() ?? [])];
                     const ready = ws.reduce((n, w) => n + nReady(w), 0), total = ws.reduce((n, w) => n + w.pods.size, 0);
                     const ext = s.spec?.type === 'ExternalName' ? [(s.spec as any).externalName as string] : external(s);

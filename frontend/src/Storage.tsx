@@ -12,7 +12,7 @@ import { IconDisk, IconPlus, IconSearch, IconTrash, IconX } from './Icons';
 import { k8s, KObj } from './k8s';
 import { t } from './i18n';
 import { Condition, age, bytes, VM } from './vm';
-import { Card, Field, HelpLink } from './ui';
+import { AgeTh, Card, Field, HelpLink, useAgeSort } from './ui';
 import { GrowButton, GrowDisk } from './DiskResize';
 import { ImageStore, imageUrl, sourceDefaults, storedName, useImages } from './images';
 
@@ -160,7 +160,8 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
   const pods = podQ.data ?? [];
 
   const match = (o: KObj) => o.metadata.name.toLowerCase().includes(filter.toLowerCase());
-  const shown = (dvs ?? []).filter(match);
+  const dvAge = useAgeSort('datavolumes'), pvcAge = useAgeSort('pvcs');
+  const shown = dvAge.sort((dvs ?? []).filter(match));
   // Every PVC but CDI's short-lived helpers, each with its DataVolume (if any) and users.
   const pvcRows = useMemo(() => (pvcQ.data ?? []).filter((p) => !isCdiHelper(p)).map((p) => {
     const u = pvcUsers(p, vms, pods);
@@ -168,7 +169,7 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
     // Only a PVC with no DataVolume is "unused": a free DataVolume is a disk kept on purpose (a clone source…).
     return { p, dv, u, unused: !dv && !u.vms.length && !u.pods.length };
   }), [pvcQ.data, dvs, vms, pods]);
-  const shownPvcs = pvcRows.filter((r) => match(r.p));
+  const shownPvcs = pvcAge.sort(pvcRows.filter((r) => match(r.p)).map((r) => ({ ...r, metadata: r.p.metadata })));
   const unused = pvcRows.filter((r) => r.unused).length;
 
   const remove = async (d: Doomed) => {
@@ -200,7 +201,7 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
   const modeOf = (req: Requests) => (
     <td className="hide-sm muted" title={req.accessModes?.join(', ')}>{[req.volumeMode ?? 'Filesystem', req.accessModes?.map((m) => ACCESS_SHORT[m] ?? m).join(',')].filter(Boolean).join(' · ')}</td>
   );
-  const head = (third: string) => (
+  const head = (third: string, by: ReturnType<typeof useAgeSort>) => (
     <thead>
       <tr>
         <th>{t('Name')}</th>
@@ -210,7 +211,7 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
         <th className="hide-sm">{t('Storage class')}</th>
         <th className="hide-sm">{t('Mode')}</th>
         <th>{t('Used by')}</th>
-        <th className="hide-sm">{t('Age')}</th>
+        <AgeTh by={by} className="hide-sm" />
         <th className="col-actions" />
       </tr>
     </thead>
@@ -230,7 +231,7 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
     empty(filter ? t('No DataVolumes matching “{q}”.', { q: filter }) : t('No DataVolumes in {ns}.', { ns }))
   ) : (
     <table className="objects">
-      {head(t('Source'))}
+      {head(t('Source'), dvAge)}
       <tbody>
         {shown.map((dv) => {
           const st = dv.status ?? {};
@@ -307,7 +308,7 @@ export function StorageView({ ctx, ns, dvs, error, vms }: { ctx: string; ns: str
     empty(filter ? t('No PVCs matching “{q}”.', { q: filter }) : t('No PVCs in {ns}.', { ns }))
   ) : (
     <table className="objects">
-      {head(t('Origin'))}
+      {head(t('Origin'), pvcAge)}
       <tbody>
         {shownPvcs.map(({ p: pvc, dv, u, unused: free }) => {
           const req = pvc.spec ?? {};

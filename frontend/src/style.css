@@ -362,6 +362,12 @@ button.tag-chip:hover, .tag-chip.active { border-color: var(--accent); }
 .tag-edit small { flex-basis: 100%; }
 .dev-chip { margin-left: 8px; white-space: nowrap; vertical-align: middle; }
 
+/* a header that sorts */
+.th-sort { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
+.th-sort span { display: inline-block; width: 1.3em; text-align: right; font-size: 10px; opacity: 0.45; }
+.th-sort:hover, [aria-sort] .th-sort { color: var(--fg); }
+[aria-sort] .th-sort span { opacity: 1; }
+
 table.mini { width: 100%; border-collapse: collapse; }
 .mini th {
   text-align: left; font-weight: 600; font-size: 11.5px; color: var(--muted);
