@@ -11,6 +11,7 @@ export const SECRET = 'korepilot-backup'; // the target, and the ServiceAccount 
 export const LABEL = 'korepilot.io/backup'; // run (the copy) | snap | schedule | schedule-snap | restore | list | delete | download; temp: PVCs, snapshots
 const SET_LABEL = 'korepilot.io/backup-set';
 export const VM_LABEL = 'korepilot.io/backup-vm';
+export const SIZES = 'korepilot.io/disk-sizes'; // in a downloaded definition: bytes per disk, for "Restore from files"
 export const RESTORE_LABEL = 'korepilot.io/restore-job';
 export const IMAGE = 'docker.io/restic/restic:0.20.0';
 const KUBECTL = 'registry.k8s.io/kubectl:v1.36.6';
@@ -193,7 +194,7 @@ export function filesOf(b: Backup): BackupFile[] {
 const PORT = 8080;
 /** Serves the file at a path only this Job's readers know: the pod's port is open to the whole cluster. */
 export function downloadJob(g: Target, ns: string, b: Backup, f: BackupFile) {
-  const env = { ID: f.id, SRC: f.src, FILE: f.name, GZ: f.name.endsWith('.gz') ? '1' : '', KEY: newPassword() };
+  const env = { ID: f.id, SRC: f.src, FILE: f.name, GZ: f.name.endsWith('.gz') ? '1' : '', SIZES: f.id === b.vmId ? JSON.stringify(Object.fromEntries(b.disks.map((d) => [d.name, d.size]))) : '', KEY: newPassword() };
   const c = { ...restic(g, ns, 'restic', 'download', env), ports: [{ containerPort: PORT }], readinessProbe: { exec: { command: ['test', '-f', '/run/kp/ready'] }, periodSeconds: 1 } };
   return job(ns, jobName('backup-download', b.vm), labels('download', b.vm), jobSpec([c], [], { ttl: HOUR / 6, labels: labels('download', b.vm) }), { 'korepilot.io/run': b.run, 'korepilot.io/file': f.name });
 }

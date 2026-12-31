@@ -53,7 +53,7 @@ It is also built into the app: **Help** in the sidebar, or the **?** next to a p
 - **Sizes & profiles**: the cluster's and the namespace's instancetypes and preferences, with the VMs using each.
 - **Snapshots**: take, list, delete; restore in place or into a new VM (fresh MAC, IP, volume names).
 - **Backups**: encrypted, deduplicated copies of VM disks on S3 (restic), now or on a schedule with retention;
-  restore into a new VM. See [Backups](#backups).
+  restore into a new VM; download a backup's files and restore from them, here or elsewhere. See [Backups](#backups).
 - **Nodes and network**: node capacity and allocation; NetworkAttachmentDefinitions, Services, NetworkPolicies.
 - **Kubernetes workloads** (the *Kubernetes* side of the sidebar): Deployments, StatefulSets, DaemonSets, Jobs, CronJobs
   and Pods of every namespace, with their pods, containers, events and YAML; live pod logs; restart, scale and
@@ -123,7 +123,7 @@ permissions of its own (unless [password sign-in](#password-sign-in) is on); it 
 the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.44      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.45      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -138,7 +138,7 @@ The chart is also published as an OCI artifact, so a cluster can be installed wi
 [docs/install.md](docs/install.md)):
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.44 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.45 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -408,6 +408,7 @@ Outside a cluster: `-s3-endpoint`, `-s3-bucket`, `-s3-prefix`, `-s3-region`, and
 | `frontend/src/Artifacts.tsx`, `artifacts.ts` | the Artifacts page: folders, uploads, the `curl` hint |
 | `frontend/src/Snapshots.tsx` | snapshots and restores |
 | `frontend/src/Backups.tsx`, `backups.ts`, `backup.sh` | the Backups page; the Jobs, CronJobs and PVCs it makes; what the Jobs run |
+| `frontend/src/RestoreFiles.tsx`, `restoreFiles.ts` | a VM made again from downloaded files: the dialog; the objects it makes |
 | `frontend/src/Nodes.tsx`, `Network.tsx` | nodes, network objects |
 | `frontend/src/Workloads.tsx` | the Kubernetes side: workload lists and pages, logs, restart, scale, YAML |
 | `frontend/src/K8sNetwork.tsx` | the Kubernetes side's Network page: services, Gateway API gateways and routes |
@@ -462,7 +463,11 @@ in the Secret `korepilot-backup`. How it works, all in the VM namespace:
   its full size until the guest trims it;
 - a download is a Job that serves one file, once, at an unguessable path. The browser fetches it through the API
   server's pod proxy (`get` on `pods/proxy`, which the chart gives `admins` in the backup namespaces). What comes
-  back through `/k8s/` runs no script on KorePilot's origin (`Content-Security-Policy: sandbox`).
+  back through `/k8s/` runs no script on KorePilot's origin (`Content-Security-Policy: sandbox`);
+- a restore from downloaded files uses none of this: the browser uploads the disks to the image store (which needs
+  room for them, compressed), then creates DataVolumes that import them and the VM, stopped. It needs `create` on
+  `datavolumes` and `virtualmachines` (`vm-operator`). The uploads, named `restore-<id>-…`, are deleted by the first
+  Backups page that is open after the import; until then the DataVolumes carry the label `korepilot.io/restore-files`.
 
 The Jobs use two images, to preload on an air-gapped cluster: `docker.io/restic/restic:0.20.0` (another one can be
 set with the target) and `registry.k8s.io/kubectl:v1.36.6`.
@@ -501,9 +506,12 @@ their Edit stays greyed out for that account. Apply is a `PUT` with the `resourc
 - Backups (kubeconfig mode, TopoLVM, RustFS): a running VM's two disks (64 + 256 GiB) from one frozen snapshot, by
   hand; a schedule with overlapping runs, a killed copy and a killed snapshot Job, each followed by a run that worked;
   a deletion; a restore into a new VM.
+- Restore from files, with a small two-disk Debian VM: downloaded, deleted with its disks and backup, restored from
+  its files on a page without a target; it booted with the same data and kept its network after a restart, as did a
+  copy next to it. An upload and an import cancelled, each leaving nothing behind.
 
 **Not verified yet**: a serial session through Envoy with a guest that writes to it (Linux, or Windows with EMS);
-backups signed in as an administrator (token mode); booting a restored VM.
+backups signed in as an administrator (token mode); booting a VM restored from S3.
 
 ## Next steps (in order)
 

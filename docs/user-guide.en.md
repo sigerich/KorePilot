@@ -191,7 +191,9 @@ under a field says what is wrong. You can go back to any finished step.
      services.
    - **Bridge** onto a node network: the VM gets its own **MAC** and **IP** on that network, like a physical
      machine. Choose **Static** to set the IP address, gateway and DNS servers (applied by cloud-init), or **DHCP**.
-     The wizard suggests the next free IP and MAC and warns if another VM already uses them.
+     The wizard suggests the next free IP and warns if another VM already uses it.
+   - The **MAC address** is fixed on both kinds of network (the next free one is suggested). Without one the VM gets
+     another at every start, and many Linux images then lose their network.
 5. **Access** (Linux)
    - **User**: created at first boot, with passwordless `sudo`.
    - **Password**: a **hash** (recommended; make one with `mkpasswd -m sha-512`), a **plain** password (stored
@@ -251,8 +253,14 @@ another server; a bucket in the same cluster is fine for a test only.
   The VM appears once its disks are filled, and stays stopped until you start it. Settings made inside the guest
   come along: check them before running both.
 - **Download** (the arrow) saves a backup's files on your computer: each disk as a compressed image (`.img.gz`), and
-  the VM's definition (`.json`). Keep KorePilot open until the browser starts the download. To move the VM to another
-  KorePilot, upload the disk on its [Images](#images) page and make a VM from it. These files are **not encrypted**.
+  the VM's definition (`.json`). Keep KorePilot open until the browser starts the download. These files are **not encrypted**.
+- **Restore from files** makes the VM again from those files, here or in another KorePilot. It needs no target, so it
+  also works on a freshly installed cluster. Choose the `.json` and all the `.img.gz` files of one backup together, and
+  keep the page open while they upload; the disks are then filled in the background. When the VM's name and MAC
+  addresses are free, it comes back as the machine it was; otherwise it gets new ones, and cloud-init sets it up again.
+  It stays stopped until you start it. The uploaded copies are deleted from the [Images](#images) page once the disks
+  are filled and the Backups page is open. Files downloaded with KorePilot 0.2.44 don't say how big the disks were:
+  check the sizes the dialog suggests. What the VM uses besides its disks (its network, its Secrets) must exist.
 - **Activity** shows what is running and what failed, with its **Logs**.
 
 Only block volumes are backed up. The state of a virtual TPM or saved UEFI variables is not.

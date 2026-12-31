@@ -8,9 +8,11 @@ import {
   parseList, Pvc, PVCS, RESTORE_LABEL, restoreJob, s3Keys, Schedule, scheduleOf, SECRET, secretOf, SECRETS, snapOf, stale, Target, targetOf, VM_LABEL,
 } from './backups';
 import { t } from './i18n';
-import { IconArchive, IconClock, IconDownload, IconPencil, IconPlus, IconRefresh, IconRestore, IconSearch, IconTrash, IconX } from './Icons';
+import { IconArchive, IconClock, IconDownload, IconPencil, IconPlus, IconRefresh, IconRestore, IconSearch, IconTrash, IconUpload, IconX } from './Icons';
 import { base, k8s, KObj, resPath, useCan } from './k8s';
 import { ConfirmDelete, Dialog } from './Snapshots';
+import { RestoreFilesDialog, useFileRestores } from './RestoreFiles';
+import { DVS, VMS } from './restoreFiles';
 import { Card, CopyButton, Field, HelpLink, KV } from './ui';
 import { age, fmtBytes, VM, VMI } from './vm';
 import { nextIp, nextMac, nextName, staticAddrs } from './Wizard';
@@ -314,7 +316,7 @@ function RestoreDialog({ ctx, ns, target, b, vms, pvcs, onClose }: { ctx: string
       <p className="snap-lead">{t('Backup of {vm}, {date}', { vm: b.vm, date: new Date(b.time).toLocaleString() })}</p>
       <div className="form-grid">
         <Field label={t('New VM name')}><input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label={t('MAC address')} hint={oldMac ? t('Was {v}', { v: oldMac }) : t('Used if the VM had a fixed one')}><input className="mono" value={mac} onChange={(e) => setMac(e.target.value)} /></Field>
+        <Field label={t('MAC address')} hint={oldMac ? t('Was {v}', { v: oldMac }) : t("Fixed, so the guest's network config can match it")}><input className="mono" value={mac} onChange={(e) => setMac(e.target.value)} /></Field>
         <Field label={t('IP address / prefix')} wide hint={oldIp ? t('Was {v} (rewritten in the cloud-init network config)', { v: oldIp }) : t('Empty: the one it had')}>
           <input className="mono" value={ip} onChange={(e) => setIp(e.target.value)} />
         </Field>
@@ -358,7 +360,7 @@ function DownloadDialog({ b, stateOf, start, onClose }: { b: Backup; stateOf: (f
         </tbody>
       </table>
       <p className="muted sub">{t('The browser starts the download after a few seconds; keep KorePilot open until then. A disk is compressed on the way, at about 100 to 250 MB/s, and the browser can’t tell how much is left.')}</p>
-      <p className="muted sub">{t('The files are not encrypted. To use a disk elsewhere, upload it on the Images page of the other KorePilot and make a VM from it.')}</p>
+      <p className="muted sub">{t('The files are not encrypted. To get the VM back, here or in another KorePilot, give them all to Restore from files on this page.')}</p>
       <Problems list={[]} err={err} />
     </Dialog>
   );
@@ -373,7 +375,7 @@ export function BackupsView({ ctx, ns, snapV, noSnap, vms, vmis }: { ctx: string
   const podsQ = poll<KObj>('pods', resPath({ version: 'v1', plural: 'pods', namespaced: true }, ns) + sel);
   const pvcsQ = poll<Pvc>('pvcs', resPath(PVCS, ns), 15_000);
   const secretsQ = poll<KObj & { data?: Record<string, string> }>('secrets', resPath(SECRETS, ns), 30_000);
-  const reload = () => [jobsQ, cronsQ, podsQ, pvcsQ, secretsQ].forEach((q) => q.refetch());
+  const reload = () => [jobsQ, cronsQ, podsQ, pvcsQ, secretsQ, fileRestores].forEach((q) => q.refetch());
   const can = useCan(ctx, ns, 'create', JOBS, '');
   // The pods' ServiceAccount, from the chart (backups.enabled). An account that may not look gets no warning.
   const account = useQuery({
@@ -384,9 +386,14 @@ export function BackupsView({ ctx, ns, snapV, noSnap, vms, vmis }: { ctx: string
   const [filter, setFilter] = useState('');
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<{ kind: 'target' } | { kind: 'now' } | { kind: 'schedule'; vm?: string } | { kind: 'restore' | 'download'; b: Backup }>();
+  const [dialog, setDialog] = useState<{ kind: 'target' } | { kind: 'now' } | { kind: 'files' } | { kind: 'schedule'; vm?: string } | { kind: 'restore' | 'download'; b: Backup }>();
   const [deleting, setDeleting] = useState<{ name: string; go: () => Promise<unknown> }>();
   const [logsOf, setLogsOf] = useState<KObj>();
+  const [restored, setRestored] = useState<string>();
+  // From files: needs no target and no ServiceAccount, only the right to make VMs and their disks.
+  const canVm = useCan(ctx, ns, 'create', VMS, ''), canDv = useCan(ctx, ns, 'create', DVS, '');
+  const canFiles = canVm === true && canDv === true;
+  const fileRestores = useFileRestores(ctx, ns, canFiles, setErr, setRestored);
 
   const target = targetOf(secretsQ.data?.find((s) => s.metadata.name === SECRET));
   const pvcs = pvcsQ.data ?? [];
@@ -509,6 +516,48 @@ export function BackupsView({ ctx, ns, snapV, noSnap, vms, vmis }: { ctx: string
     return why === 'PodInitializing' || /persistentvolumeclaim .* not found/.test(why ?? '') ? undefined : why; // on its way
   };
 
+  const activityCard = (activity.length > 0 || fileRestores.list.length > 0) && (
+      <Card title={t('Activity')} full>
+        <table className="mini">
+          <thead><tr><th>{t('Task')}</th><th>VM</th><th>{t('Status')}</th><th>{t('Started')}</th><th className="col-actions" /></tr></thead>
+          <tbody>
+            {fileRestores.list.map((r) => (
+              <tr key={r.id}>
+                <td>{t('Restore from files')}</td>
+                <td>{vms.some((v) => v.metadata.name === r.vm) ? vmLink(r.vm) : r.vm}</td>
+                <td className="wrap"><span className={`pill ${r.done ? 'live' : 'warn'}`}>{r.text}</span>{r.note && <div className="muted sub">{r.note}</div>}</td>
+                <td className="muted">{when(r.created)}</td>
+                <td className="col-actions">
+                  {!r.done && <button className="icon-btn danger" disabled={busy || !canFiles} title={t('Cancel')} onClick={() => setDeleting({ name: t('{vm}, not restored yet, with its disks', { vm: r.vm }), go: r.cancel })}><IconTrash /></button>}
+                </td>
+              </tr>
+            ))}
+            {activity.map(({ j, kind, s, text, pod, names }) => {
+              const vm = j.metadata.annotations?.['korepilot.io/new-vm'] ?? j.metadata.labels?.[VM_LABEL];
+              const drop = async () => {
+                for (const n of names) await remove(ctx, ns, JOBS, n);
+                // a restore that didn't finish: its half-filled disks go too
+                if (kind === 'restore' && s !== 'done') await k8s(ctx, `${resPath(PVCS, ns)}?labelSelector=${encodeURIComponent(`${RESTORE_LABEL}=${j.metadata.name}`)}`).then((l: { items: KObj[] }) => Promise.all(l.items.map((p) => remove(ctx, ns, PVCS, p.metadata.name))));
+              };
+              return (
+                <tr key={j.metadata.uid}>
+                  <td>{t(KIND[kind])}</td>
+                  <td>{vm ? (vms.some((v) => v.metadata.name === vm) ? vmLink(vm) : vm) : '—'}</td>
+                  <td><span className={`pill ${TONE[s]}`}>{t(text)}</span>{s === 'pending' && waiting(pod) && <span className="muted sub"> {waiting(pod)}</span>}</td>
+                  <td className="muted">{when(j.metadata.creationTimestamp)}</td>
+                  <td className="col-actions">
+                    {kind === 'download' && s === 'running' && !begun.current.has(j.metadata.name) && fileUrl(j) && <a className="btn btn-sm" href={fileUrl(j)} download title={t('If the page that asked for it was closed: {f}', { f: j.metadata.annotations?.['korepilot.io/file'] ?? '' })}><IconDownload /> {t('Save')}</a>}{' '}
+                    <button className="btn btn-sm" disabled={!pod} onClick={() => setLogsOf(pod)}>{t('Logs')}</button>
+                    <button className="icon-btn danger" disabled={busy || !ready} title={s === 'done' || s === 'failed' ? t('Remove from the list') : t('Cancel')} onClick={() => (s === 'done' ? act(drop) : setDeleting({ name: j.metadata.name, go: drop }))}><IconTrash /></button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </Card>
+    );
+
   const inside = target && /\/\/[^/]*\.svc(\.|:|\/|$)/.test(target.repository);
   const error = jobsQ.error ?? secretsQ.error;
   return (
@@ -517,53 +566,29 @@ export function BackupsView({ ctx, ns, snapV, noSnap, vms, vmis }: { ctx: string
         <div className="page-title"><h1>{t('Backups')}</h1><HelpLink topic="backups" /></div>
         <div className="toolbar">
           <label className="search small"><IconSearch /><input placeholder={t('Filter by VM')} value={filter} onChange={(e) => setFilter(e.target.value)} /></label>
+          <button className="btn" disabled={!canFiles} title={canVm === false || canDv === false ? t('Your token does not allow this') : t('Make a VM again from the files of a downloaded backup')} onClick={() => setDialog({ kind: 'files' })}><IconUpload /> {t('Restore from files')}</button>
           <button className="btn" disabled={!target || !ready || !vms.length} onClick={() => setDialog({ kind: 'schedule' })}><IconClock /> {t('Schedule')}</button>
           <button className="btn btn-primary" disabled={!target || !ready || !vms.length} onClick={() => setDialog({ kind: 'now' })}><IconPlus /> {t('Back up now')}</button>
         </div>
       </div>
       {err && <div className="errbar"><span>{err}</span><button className="icon-btn" onClick={() => setErr(undefined)} aria-label={t('Dismiss')}><IconX /></button></div>}
+      {restored && <div className="notice"><p>{vmLink(restored)} {t('is restored, and stopped: start it when you like.')} <button className="icon-btn" onClick={() => setRestored(undefined)} aria-label={t('Dismiss')}><IconX /></button></p></div>}
       {can === false && <div className="notice"><p>{t('Your account can look at backups here, but not make or restore them.')}</p></div>}
       {noSnap && <div className="notice"><p>{t('The KubeVirt snapshot API (snapshot.kubevirt.io) is not available on this cluster.')}</p></div>}
       {account.data === false && <div className="notice"><p>{t('Backups are not set up in {ns}: the ServiceAccount {sa} is missing. Set backups.enabled in the Helm values.', { ns, sa: SECRET })}</p></div>}
 
       {error ? <div className="state"><p>{msg(error)}</p></div> : !jobsQ.data || !secretsQ.data ? <div className="state"><p>{t('Loading…')}</p></div> : !target ? (
+        <>
+        {activityCard && <div className="detail rf-activity">{activityCard}</div>}
         <div className="state">
           <IconArchive width={28} height={28} />
           <p>{t('Choose where backups go: an S3 bucket, encrypted with a password of yours.')}</p>
           <button className="btn btn-primary" disabled={can === false} onClick={() => setDialog({ kind: 'target' })}>{t('Set the target')}</button>
         </div>
+        </>
       ) : (
         <div className="detail">
-          {activity.length > 0 && (
-            <Card title={t('Activity')} full>
-              <table className="mini">
-                <thead><tr><th>{t('Task')}</th><th>VM</th><th>{t('Status')}</th><th>{t('Started')}</th><th className="col-actions" /></tr></thead>
-                <tbody>
-                  {activity.map(({ j, kind, s, text, pod, names }) => {
-                    const vm = j.metadata.annotations?.['korepilot.io/new-vm'] ?? j.metadata.labels?.[VM_LABEL];
-                    const drop = async () => {
-                      for (const n of names) await remove(ctx, ns, JOBS, n);
-                      // a restore that didn't finish: its half-filled disks go too
-                      if (kind === 'restore' && s !== 'done') await k8s(ctx, `${resPath(PVCS, ns)}?labelSelector=${encodeURIComponent(`${RESTORE_LABEL}=${j.metadata.name}`)}`).then((l: { items: KObj[] }) => Promise.all(l.items.map((p) => remove(ctx, ns, PVCS, p.metadata.name))));
-                    };
-                    return (
-                      <tr key={j.metadata.uid}>
-                        <td>{t(KIND[kind])}</td>
-                        <td>{vm ? (vms.some((v) => v.metadata.name === vm) ? vmLink(vm) : vm) : '—'}</td>
-                        <td><span className={`pill ${TONE[s]}`}>{t(text)}</span>{s === 'pending' && waiting(pod) && <span className="muted sub"> {waiting(pod)}</span>}</td>
-                        <td className="muted">{when(j.metadata.creationTimestamp)}</td>
-                        <td className="col-actions">
-                          {kind === 'download' && s === 'running' && !begun.current.has(j.metadata.name) && fileUrl(j) && <a className="btn btn-sm" href={fileUrl(j)} download title={t('If the page that asked for it was closed: {f}', { f: j.metadata.annotations?.['korepilot.io/file'] ?? '' })}><IconDownload /> {t('Save')}</a>}{' '}
-                          <button className="btn btn-sm" disabled={!pod} onClick={() => setLogsOf(pod)}>{t('Logs')}</button>
-                          <button className="icon-btn danger" disabled={busy || !ready} title={s === 'done' || s === 'failed' ? t('Remove from the list') : t('Cancel')} onClick={() => (s === 'done' ? act(drop) : setDeleting({ name: j.metadata.name, go: drop }))}><IconTrash /></button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </Card>
-          )}
+          {activityCard}
 
           <Card title={t('Backups')} full extra={
             <span className="muted sub">
@@ -633,6 +658,7 @@ export function BackupsView({ ctx, ns, snapV, noSnap, vms, vmis }: { ctx: string
         </div>
       )}
 
+      {dialog?.kind === 'files' && <RestoreFilesDialog ctx={ctx} ns={ns} vms={vms} pvcs={pvcs} onClose={close} />}
       {dialog?.kind === 'target' && <TargetDialog ctx={ctx} ns={ns} cur={target} secrets={secretsQ.data ?? []} onClose={close} />}
       {(dialog?.kind === 'now' || dialog?.kind === 'schedule') && target && snapV && (
         <BackupDialog ctx={ctx} ns={ns} target={target} snapV={snapV} vms={vms} vmis={vmis} pvcs={pvcs} crons={crons} schedule={dialog.kind === 'schedule'} vm={dialog.kind === 'schedule' ? dialog.vm : undefined} onClose={close} />

@@ -42,7 +42,7 @@ export type DV = KObj<
 >;
 
 const NAME_RE = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
-const BIND_NOW = 'cdi.kubevirt.io/storage.bind.immediate.requested';
+export const BIND_NOW = 'cdi.kubevirt.io/storage.bind.immediate.requested';
 const ACCESS_SHORT: Record<string, string> = { ReadWriteOnce: 'RWO', ReadWriteMany: 'RWX', ReadOnlyMany: 'ROX', ReadWriteOncePod: 'RWOP' };
 
 const phaseTone = (p?: string) =>

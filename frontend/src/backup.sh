@@ -13,7 +13,8 @@
 #              (2nd, kubectl: has the Job deleted soon; the PVCs and the snapshot are its own and go with it)
 #   restore    IDS="root=<id> …" VMID NAME MAC IP, blank disks at /dev/kp/<name>; then creates the VM, stopped
 #   list | delete IDS="<id> …"
-#   download   ID SRC=/root.img FILE=<name for the browser> GZ=1|"" KEY: one file over HTTP, at /<KEY> on port 8080.
+#   download   ID SRC=/root.img FILE=<name for the browser> GZ=1|"" SIZES=<JSON to note in vm.json>|"" KEY: one file
+#              over HTTP, at /<KEY> on port 8080.
 #              The page fetches it through the API server's pod proxy; the Job ends once it was fetched whole.
 #
 # One run is one restic snapshot per disk (<disk>.img) and then vm.json, the VM's definition. vm.json goes last: a
@@ -170,6 +171,8 @@ restore)
         | if .domain.firmware then del(.domain.firmware.uuid, .domain.firmware.serial) else . end
         | if .domain.devices.interfaces then
             .domain.devices.interfaces |= map(if .macAddress then (if .macAddress == $oldmac and $mac != "" then .macAddress = $mac else del(.macAddress) end) else . end)
+            # none was fixed: the guest would lose a network bound to the MAC of its first boot
+            | if $oldmac == null and $mac != "" and (.domain.devices.interfaces | length) > 0 then .domain.devices.interfaces[0].macAddress = $mac else . end
           else . end)
     | del(.. | nulls)' >/tmp/new.json
   post "$(cat /tmp/new.json)" "$VMS" >/dev/null
@@ -194,15 +197,20 @@ if [ "$method $path" != "GET /$KEY" ]; then
   exit 0
 fi
 me=/run/kp/busy.$$ c=/cache/chunk.$$ rc=/cache/rc.$$
+pack() {
+  if [ -n "$SIZES" ]; then jq --arg s "$SIZES" '.metadata.annotations["korepilot.io/disk-sizes"] = $s'
+  elif [ -n "$GZ" ]; then gzip -1
+  else cat; fi
+}
 touch "$me"
-trap 'rm -f "$me" "$c" "$rc"' EXIT
+trap 'rm -f "$me" "$c" "$rc" "$rc.pack"' EXIT
 echo "== sending $FILE" >&2
 printf 'HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename="%s"\r\nCache-Control: no-store\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n' "$FILE"
-{ restic --retry-lock 30m dump "$ID" "$SRC"; echo $? >"$rc"; } | if [ -n "$GZ" ]; then gzip -1; else cat; fi | {
+{ restic --retry-lock 30m dump "$ID" "$SRC"; echo $? >"$rc"; } | { pack || touch "$rc.pack"; } | {
   while dd bs=4M count=1 iflag=fullblock of="$c" 2>/dev/null; n=$(stat -c %s "$c"); [ "$n" -gt 0 ]; do
     { printf '%x\r\n' "$n" && cat "$c" && printf '\r\n'; } 2>/dev/null || { echo "== the browser stopped" >&2; exit 0; }
   done
-  if [ "$(cat "$rc")" = 0 ]; then
+  if [ "$(cat "$rc")" = 0 ] && [ ! -f "$rc.pack" ]; then
     printf '0\r\n\r\n' && touch /run/kp/done
   else
     touch /run/kp/failed

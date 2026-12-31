@@ -201,8 +201,10 @@ terminée.
      services.
    - **Pont** sur un réseau des nœuds : la VM a sa propre **MAC** et sa propre **IP** sur ce réseau, comme une
      machine physique. Choisissez **Statique** pour fixer l'adresse IP, la passerelle et les serveurs DNS
-     (appliqués par cloud-init), ou **DHCP / défaut de l’invité**. L'assistant propose la prochaine IP et MAC libres et prévient si
-     une autre VM les utilise déjà.
+     (appliqués par cloud-init), ou **DHCP / défaut de l’invité**. L'assistant propose la prochaine IP libre et prévient
+     si une autre VM l'utilise déjà.
+   - L'**adresse MAC** est fixe sur les deux types de réseau (la prochaine libre est proposée). Sans elle, la VM en
+     change à chaque démarrage, et beaucoup d'images Linux perdent alors leur réseau.
 5. **Accès** (Linux)
    - **Utilisateur** : créé au premier démarrage, avec `sudo` sans mot de passe.
    - **Mot de passe** : un **hash** (recommandé ; à générer avec `mkpasswd -m sha-512`), un mot de passe
@@ -271,8 +273,16 @@ Utilisez un stockage sur un autre serveur ; un bucket dans le même cluster ne c
   réglages faits dans l'invité suivent : vérifiez-les avant de faire tourner les deux.
 - **Télécharger** (la flèche) enregistre les fichiers d'une sauvegarde sur votre ordinateur : chaque disque en image
   compressée (`.img.gz`), et la définition de la VM (`.json`). Gardez KorePilot ouvert jusqu'à ce que le navigateur
-  lance le téléchargement. Pour déplacer la VM vers un autre KorePilot, déposez le disque sur sa page
-  [Images](#images) et créez une VM à partir de lui. Ces fichiers ne sont **pas chiffrés**.
+  lance le téléchargement. Ces fichiers ne sont **pas chiffrés**.
+- **Restaurer depuis des fichiers** recrée la VM à partir de ces fichiers, ici ou dans un autre KorePilot. Aucune cible
+  n'est nécessaire : cela marche aussi sur un cluster fraîchement installé. Choisissez ensemble le `.json` et tous les
+  `.img.gz` d'une même sauvegarde, et gardez la page ouverte pendant leur téléversement ; les disques sont ensuite
+  remplis en arrière-plan. Si le nom et les adresses MAC de la VM sont libres, elle revient telle qu'elle était ; sinon
+  elle en reçoit de nouveaux, et cloud-init la configure de nouveau. Elle reste arrêtée jusqu'à ce que vous la
+  démarriez. Les copies téléversées sont supprimées de la page [Images](#images) une fois les disques remplis et la
+  page Sauvegardes ouverte. Les fichiers téléchargés avec KorePilot 0.2.44 n'indiquent pas la taille des disques :
+  vérifiez celles que propose la fenêtre. Ce que la VM utilise en dehors de ses disques (son réseau, ses Secrets) doit
+  exister.
 - **Activité** montre ce qui tourne et ce qui a échoué, avec les **Journaux**.
 
 Seuls les volumes en mode bloc sont sauvegardés. L'état d'un TPM virtuel et les variables UEFI enregistrées ne le sont

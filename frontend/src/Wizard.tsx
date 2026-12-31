@@ -365,7 +365,7 @@ export function manifests(f: Form, ns: string, x: Extra = {}): object[] {
               interfaces: [
                 bridged
                   ? { name: f.network, bridge: {}, ...(f.mac ? { macAddress: f.mac } : {}) }
-                  : { name: 'default', masquerade: {} },
+                  : { name: 'default', masquerade: {}, ...(f.mac ? { macAddress: f.mac } : {}) }, // fixed, or it changes at every start and the guest's network config no longer matches
               ],
             },
           },
@@ -581,9 +581,9 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
       f.dataDisk && f.dataGi < 1 && t('Data disk size must be at least 1 GiB'),
     ].filter(Boolean) as string[],
     3: [
-      !!f.network && f.mac && !/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(f.mac) && t('MAC address looks wrong (aa:bb:cc:dd:ee:ff)'),
+      !/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(f.mac) && t('MAC address looks wrong (aa:bb:cc:dd:ee:ff)'),
       !win && !!f.network && f.ipMode === 'static' && !/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(f.ip) && t('IP must be in CIDR form, e.g. 10.20.0.13/24'),
-      !!f.network && f.mac && vms.some((v) => (v.spec?.template?.spec?.domain?.devices?.interfaces ?? []).some((i: any) => i.macAddress?.toLowerCase() === f.mac.toLowerCase())) && t('MAC {mac} is already used by another VM', { mac: f.mac }),
+      f.mac && vms.some((v) => (v.spec?.template?.spec?.domain?.devices?.interfaces ?? []).some((i: any) => i.macAddress?.toLowerCase() === f.mac.toLowerCase())) && t('MAC {mac} is already used by another VM', { mac: f.mac }),
       !win && !!f.network && f.ipMode === 'static' && vms.some((v) => staticAddrs(v).some((a) => a.split('/')[0] === f.ip.split('/')[0])) && t('IP {ip} is already used by another VM', { ip: f.ip.split('/')[0] }),
     ].filter(Boolean) as string[],
     4: win ? [] : [
@@ -927,11 +927,11 @@ export function Wizard({ ctx, ns, vms, nodes, initialDv, onClose, onCreated }: {
                     <option value="">{t('Pod network (masquerade)')}</option>
                   </select>
                 </Field>
+                <Field label={t('MAC address')} hint={t("Fixed, so the guest's network config can match it")}>
+                  <input value={f.mac} onChange={txt('mac')} className="mono" />
+                </Field>
                 {f.network && (
                   <>
-                    <Field label={t('MAC address')} hint={t("Fixed, so the guest's network config can match it")}>
-                      <input value={f.mac} onChange={txt('mac')} className="mono" />
-                    </Field>
                     {win ? (
                       <p className="muted sub wide">{t('Windows: set the IP address inside the guest (no cloud-init).')}{f.ip ? ` ${t('Next free one here: {ip}.', { ip: f.ip })}` : ''}</p>
                     ) : (

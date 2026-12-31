@@ -510,7 +510,7 @@ tr.expand td { background: var(--panel-2); padding: 10px 12px; }
 .field.wide, .check.wide { grid-column: 1 / -1; }
 .field > span { font-weight: 600; font-size: 13px; }
 .field small, .check small { color: var(--muted); font-size: 12px; font-weight: 400; }
-.field input, .field select, .field textarea {
+.field input, .field select, .field textarea, .rf-disks input, .rf-disks select {
   border: 1px solid var(--border); background: var(--panel); border-radius: 6px; padding: 7px 10px; width: 100%; min-width: 0;
 }
 .field input:disabled { background: var(--panel-2); color: var(--muted); }
@@ -759,3 +759,12 @@ td.col-actions { white-space: nowrap; }
 .bk-at { display: flex; gap: 8px; }
 .bk-at > * { flex: 1; min-width: 0; }
 .bk-inside { margin-bottom: 12px; }
+.rf-drop { display: flex; align-items: center; gap: 12px; padding: 12px; margin-bottom: 16px; border: 1px dashed var(--border); border-radius: 8px; }
+.rf-drop.on { border-color: var(--accent); }
+.rf-disks { margin: 16px 0 12px; }
+.rf-disks select { width: 100%; }
+.rf-size { display: inline-flex; align-items: center; gap: 6px; }
+.rf-size input { width: 80px; }
+.rf-disks td { vertical-align: middle; }
+.rf-up { margin: 12px 0; }
+.rf-activity { flex: none; }
