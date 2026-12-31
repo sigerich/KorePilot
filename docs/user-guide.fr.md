@@ -32,7 +32,7 @@ Choisissez le cluster dans la liste en haut de la barre latérale.
   latérale ; le navigateur s'en souvient.
 - Le sélecteur en haut de la barre latérale passe de **Virtualisation** (les VM) à **[Kubernetes](#kubernetes)**
   (Deployments, Pods…).
-- Côté virtualisation, la **barre latérale** liste les pages : *Machines virtuelles* et *Snapshots* (charges de travail), puis
+- Côté virtualisation, la **barre latérale** liste les pages : *Machines virtuelles*, *Snapshots* et *Sauvegardes* (charges de travail), puis
   *Nœuds*, *Réseau*, *Stockage*, *Images* et *Tailles et profils* (infrastructure).
 - En bas : le cluster courant, **Aide**, **À propos** (versions de KorePilot et du cluster), le thème clair /
   sombre et le choix de langue **EN / FR**.
@@ -244,6 +244,35 @@ Depuis la page Snapshots, **Restaurer** un snapshot :
 
 La liste **Restaurations** garde l'historique des restaurations ; y supprimer un enregistrement n'annule pas la
 restauration.
+
+<a id="backups"></a>
+## Sauvegardes
+
+Un snapshot reste sur le stockage de la VM et disparaît avec lui. Une **sauvegarde** est une copie chiffrée dans un
+bucket S3, avec la définition de la VM, à partir de laquelle on peut recréer la VM. La page est réservée aux
+administrateurs.
+
+**Cible.** À définir une fois par namespace : l'adresse S3, un bucket, le Secret contenant les clés S3 et un mot de
+passe de chiffrement. Gardez aussi ce mot de passe hors du cluster : sans lui, personne ne peut lire les sauvegardes.
+Utilisez un stockage sur un autre serveur ; un bucket dans le même cluster ne convient que pour un test.
+
+- **Sauvegarder maintenant** prend un snapshot de la VM et en copie les disques choisis, tous tels qu'ils étaient à cet
+  instant. Une VM en marche continue de tourner. Avec l'agent invité, ses systèmes de fichiers sont figés un instant ;
+  sans lui, la copie est comme après une coupure de courant. Dans les deux cas, une base de données redémarre comme
+  après un plantage. Arrêtez d'abord la VM, ou exportez ses bases, si cela ne suffit pas. **Cohérence** indique ce que
+  chaque sauvegarde a obtenu.
+- **Planification** : tous les jours, toutes les semaines ou une expression cron, et le nombre de sauvegardes à garder.
+  Une VM a une seule planification. Une planification ne supprime jamais les sauvegardes faites à la main. Après avoir
+  remplacé ou retiré un disque, ouvrez la planification et enregistrez-la de nouveau ; la page indique quand il le faut.
+- Le disque entier est lu à chaque fois, mais seules les nouvelles données sont stockées : voir **Stocké** à côté de
+  **Taille**.
+- **Restaurer** crée une nouvelle VM, avec une nouvelle adresse MAC (et IP, si cloud-init la définit). L'original n'est
+  pas touché. La VM apparaît une fois ses disques remplis, et reste arrêtée jusqu'à ce que vous la démarriez. Les
+  réglages faits dans l'invité suivent : vérifiez-les avant de faire tourner les deux.
+- **Activité** montre ce qui tourne et ce qui a échoué, avec les **Journaux**.
+
+Seuls les volumes en mode bloc sont sauvegardés. L'état d'un TPM virtuel et les variables UEFI enregistrées ne le sont
+pas.
 
 <a id="storage"></a>
 ## Stockage

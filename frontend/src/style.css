@@ -744,3 +744,12 @@ td.col-actions { white-space: nowrap; }
 .art-use p { margin: 0; }
 .art-use .script-line { margin-top: 4px; }
 .art-use code { white-space: pre-wrap; word-break: break-all; }
+
+/* Backups (Backups.tsx) */
+.bk-disks { display: grid; gap: 8px; margin: 16px 0 12px; }
+.bk-disks .check:has(input:disabled) { opacity: 0.6; cursor: not-allowed; }
+.bk-pass { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.bk-pass .check { flex: 1; }
+.bk-at { display: flex; gap: 8px; }
+.bk-at > * { flex: 1; min-width: 0; }
+.bk-inside { margin-bottom: 12px; }

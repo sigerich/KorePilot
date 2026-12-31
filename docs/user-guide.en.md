@@ -31,7 +31,7 @@ list at the top of the sidebar.
   browser remembers it.
 - The switch at the top of the sidebar goes between **Virtualization** (VMs) and **[Kubernetes](#kubernetes)**
   (Deployments, Pods…).
-- On the virtualization side, the **sidebar** lists the pages: *Virtual machines* and *Snapshots* (workloads), then *Nodes*, *Network*,
+- On the virtualization side, the **sidebar** lists the pages: *Virtual machines*, *Snapshots* and *Backups* (workloads), then *Nodes*, *Network*,
   *Storage*, *Images* and *Sizes & profiles* (infrastructure).
 - At its bottom: the cluster you are on, **Help**, **About** (KorePilot and cluster versions), the light /
   dark theme and the **EN / FR** language switch.
@@ -228,6 +228,31 @@ From the Snapshots page, **Restore** a snapshot:
   whether it starts once restored.
 
 The **Restores** list keeps a history of restore operations; deleting a record there does not undo the restore.
+
+<a id="backups"></a>
+## Backups
+
+A snapshot stays on the VM's own storage and is lost with it. A **backup** is an encrypted copy in an S3 bucket,
+with the VM's definition, from which the VM can be made again. The page is for administrators.
+
+**Target.** Set it once per namespace: the S3 address, a bucket, the Secret holding the S3 keys, and an encryption
+password. Keep that password outside the cluster too: without it nobody can read the backups. Use storage on
+another server; a bucket in the same cluster is fine for a test only.
+
+- **Back up now** takes a snapshot of the VM and copies the disks you pick from it, all as they were at that moment.
+  A running VM keeps running. With the guest agent its filesystems are frozen for a moment; without it the copy is as
+  after a power cut. A database recovers from either as it does after a crash. Stop the VM first, or dump its
+  databases, when that is not enough. **Consistency** says what each backup got.
+- **Schedule**: every day, every week, or a cron expression, and how many backups to keep. A VM has one schedule.
+  Backups made by hand are never deleted by a schedule. After replacing or removing a disk, open the schedule and
+  save it again; the page says when that is needed.
+- The whole disk is read each time, but only new data is stored: see **Stored** next to **Size**.
+- **Restore** makes a new VM, with a new MAC address (and IP, if cloud-init sets it). The original is not touched.
+  The VM appears once its disks are filled, and stays stopped until you start it. Settings made inside the guest
+  come along: check them before running both.
+- **Activity** shows what is running and what failed, with its **Logs**.
+
+Only block volumes are backed up. The state of a virtual TPM or saved UEFI variables is not.
 
 <a id="storage"></a>
 ## Storage

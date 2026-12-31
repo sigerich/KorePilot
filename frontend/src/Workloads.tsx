@@ -592,7 +592,7 @@ function WorkloadDetail({ ctx, kind, ns, name, vmNs }: { ctx: string; kind: Kind
 const TAIL = 1000; // lines asked for at first
 const MAX_CHARS = 2_000_000; // kept in the page while following; the oldest lines go first
 
-function Logs({ ctx, pod, onClose }: { ctx: string; pod: KObj; onClose: () => void }) {
+export function Logs({ ctx, pod, onClose }: { ctx: string; pod: KObj; onClose: () => void }) {
   const ns = pod.metadata.namespace!, name = pod.metadata.name;
   const names: string[] = [...(pod.spec?.containers ?? []), ...(pod.spec?.initContainers ?? [])].map((c: Cont) => c.name);
   const wanted = pod.metadata.annotations?.['kubectl.kubernetes.io/default-container'];

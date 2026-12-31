@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { IconCamera, IconClock, IconCpu, IconCube, IconDisk, IconFolder, IconImage, IconLayers, IconMenu, IconNetwork, IconPlus, IconMonitor, IconSearch, IconServer, IconX } from './Icons';
+import { IconArchive, IconCamera, IconClock, IconCpu, IconCube, IconDisk, IconFolder, IconImage, IconLayers, IconMenu, IconNetwork, IconPlus, IconMonitor, IconSearch, IconServer, IconX } from './Icons';
 import { k8s, R, resPath, useWatchList } from './k8s';
 import { NAD, NetPol, NetworkView, Service } from './Network';
 import { Node, NodeDetail, NodeLink, NodesList } from './Nodes';
@@ -26,6 +26,7 @@ const HelpView = lazy(() => import('./Help'));
 import { LANGS, setLang, t, useLang } from './i18n';
 import { AuthInfo, Login } from './Login';
 import { UNAUTHORIZED } from './k8s';
+import { BackupsView } from './Backups';
 import { YamlDrawer } from './YamlDrawer';
 
 type Ctxs = { current: string; contexts: { name: string; cluster: string; namespace: string }[]; vmNamespace?: string; auth?: AuthInfo };
@@ -56,12 +57,12 @@ const restore = (k: string) => localStorage.getItem(`korepilot.${k}`) ?? undefin
 
 // Tiny hash router: #/vm/<name>, #/nodes, #/node/<name>, #/k8s/<kind>[/<namespace>/<name>], #/help/<section>;
 // anything else is the VM list.
-type Route = { view: 'vms' | 'vm' | 'nodes' | 'node' | 'network' | 'storage' | 'images' | 'artifacts' | 'snapshots' | 'instancetypes' | 'new' | 'k8s' | 'help'; name?: string };
+type Route = { view: 'vms' | 'vm' | 'nodes' | 'node' | 'network' | 'storage' | 'images' | 'artifacts' | 'snapshots' | 'backups' | 'instancetypes' | 'new' | 'k8s' | 'help'; name?: string };
 function parseHash(): Route {
-  const m = location.hash.match(/^#\/(vm|node|nodes|network|storage|images|artifacts|snapshots|instancetypes|new|k8s|help)(?:\/(.+))?$/);
+  const m = location.hash.match(/^#\/(vm|node|nodes|network|storage|images|artifacts|snapshots|backups|instancetypes|new|k8s|help)(?:\/(.+))?$/);
   if (!m) return { view: 'vms' };
   if (m[1] === 'new' || m[1] === 'k8s' || m[1] === 'help' || m[1] === 'artifacts') return { view: m[1], name: m[2] && decodeURIComponent(m[2]) };
-  if (m[1] === 'nodes' || m[1] === 'network' || m[1] === 'storage' || m[1] === 'images' || m[1] === 'snapshots' || m[1] === 'instancetypes') return { view: m[1] };
+  if (m[1] === 'nodes' || m[1] === 'network' || m[1] === 'storage' || m[1] === 'images' || m[1] === 'snapshots' || m[1] === 'backups' || m[1] === 'instancetypes') return { view: m[1] };
   return m[2] ? { view: m[1] as 'vm' | 'node', name: decodeURIComponent(m[2]) } : { view: 'vms' };
 }
 function useRoute() {
@@ -93,7 +94,7 @@ function Console() {
   const [term, setTerm] = useState<{ ns: string; name: string; kind: TermKind }>();
   const asked = useRoute();
   // a tenant user following an old link to the nodes lands on the VM list
-  const route: Route = scoped && (asked.view === 'nodes' || asked.view === 'node') ? { view: 'vms' } : asked;
+  const route: Route = scoped && (asked.view === 'backups' || asked.view === 'nodes' || asked.view === 'node') ? { view: 'vms' } : asked;
   const selected = route.view === 'vm' ? route.name : undefined;
   const [yamlOf, setYamlOf] = useState<VM>();
   const [err, setErr] = useState<string>();
@@ -233,6 +234,12 @@ function Console() {
             <IconCamera />
             <span className="truncate">{t('Snapshots')}</span>
           </a>
+          {!scoped && (
+            <a className={`onto-item ${route.view === 'backups' ? 'active' : ''}`} href="#/backups" onClick={() => setNavOpen(false)}>
+              <IconArchive />
+              <span className="truncate">{t('Backups')}</span>
+            </a>
+          )}
         </div>
         <div className="side-head">{t('Infrastructure')}</div>
         <div className="onto-list grow">
@@ -346,6 +353,8 @@ function Console() {
             vmis={vmis.data?.items ?? []}
             onTake={() => takeSnap?.()}
           />
+        ) : route.view === 'backups' && ctx ? (
+          <BackupsView key={`${ctx}/${ns}`} ctx={ctx} ns={ns} snapV={snapApi.version} noSnap={snapApi.missing} vms={vms.data?.items ?? []} vmis={vmis.data?.items ?? []} />
         ) : route.view === 'instancetypes' && ctx ? (
           <InstanceTypesView
             ns={ns}

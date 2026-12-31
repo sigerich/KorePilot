@@ -96,6 +96,15 @@ passwordLogin:
   # default accounts namespace.
   admin: false
 
+# Backups page: copies of VM disks in an encrypted restic repository on S3, made by Jobs in the VM namespace. The
+# target (S3 address, password) is set in the UI. This creates the Jobs' ServiceAccount, korepilot-backup (VMs,
+# snapshots and PVCs of its namespace; no pods), and lets administrators (admins above) create the Jobs.
+# Needs a CSI driver with snapshots. Whoever can list Secrets in the namespace (VM operators) can read the
+# repository's password and S3 keys: give a tenant's namespace a bucket and keys of its own.
+backups:
+  enabled: false
+  namespaces: []         # empty: loginAccount.vmNamespace
+
 # Disk images uploaded through the UI (Images page), kept on a PVC and served to CDI's http importer
 # on an internal port (the Service exposes it in the cluster; don't route Envoy / an ingress to it).
 # For clusters without S3: DataVolumes then import from http://<release>.<namespace>.svc:<port>/images/<name>.

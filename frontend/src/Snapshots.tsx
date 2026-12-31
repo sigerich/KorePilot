@@ -67,7 +67,7 @@ function consistency(s: VMSnap) {
 
 /* ---------------- dialogs ---------------- */
 
-function Dialog({ title, children, foot, onClose, wide }: { title: string; children: ReactNode; foot: ReactNode; onClose: () => void; wide?: boolean }) {
+export function Dialog({ title, children, foot, onClose, wide }: { title: string; children: ReactNode; foot: ReactNode; onClose: () => void; wide?: boolean }) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className={`wizard snap-dialog ${wide ? 'wide' : ''}`} role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
@@ -333,7 +333,7 @@ function RestoreDialog({ ctx, ns, version, snap, vms, running, onClose }: {
   );
 }
 
-function ConfirmDelete({ what, name, busy, onOk, onCancel }: { what: string; name: string; busy: boolean; onOk: () => void; onCancel: () => void }) {
+export function ConfirmDelete({ what, name, busy, onOk, onCancel }: { what: string; name: string; busy: boolean; onOk: () => void; onCancel: () => void }) {
   return (
     <div className="modal-backdrop" onClick={onCancel}>
       <div className="dialog" onClick={(e) => e.stopPropagation()}>

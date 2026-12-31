@@ -52,6 +52,8 @@ It is also built into the app: **Help** in the sidebar, or the **?** next to a p
 - **Images**: upload disk images into KorePilot itself (no S3 needed) and make DataVolumes from them.
 - **Sizes & profiles**: the cluster's and the namespace's instancetypes and preferences, with the VMs using each.
 - **Snapshots**: take, list, delete; restore in place or into a new VM (fresh MAC, IP, volume names).
+- **Backups**: encrypted, deduplicated copies of VM disks on S3 (restic), now or on a schedule with retention;
+  restore into a new VM. See [Backups](#backups).
 - **Nodes and network**: node capacity and allocation; NetworkAttachmentDefinitions, Services, NetworkPolicies.
 - **Kubernetes workloads** (the *Kubernetes* side of the sidebar): Deployments, StatefulSets, DaemonSets, Jobs, CronJobs
   and Pods of every namespace, with their pods, containers, events and YAML; live pod logs; restart, scale and
@@ -121,7 +123,7 @@ permissions of its own (unless [password sign-in](#password-sign-in) is on); it 
 the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.40      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.41      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -136,7 +138,7 @@ The chart is also published as an OCI artifact, so a cluster can be installed wi
 [docs/install.md](docs/install.md)):
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.40 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.41 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -405,6 +407,7 @@ Outside a cluster: `-s3-endpoint`, `-s3-bucket`, `-s3-prefix`, `-s3-region`, and
 | `frontend/src/Migrate.tsx` | the Migrate dialog, and the VM page's migration banner (progress, cancel, result) |
 | `frontend/src/Artifacts.tsx`, `artifacts.ts` | the Artifacts page: folders, uploads, the `curl` hint |
 | `frontend/src/Snapshots.tsx` | snapshots and restores |
+| `frontend/src/Backups.tsx`, `backups.ts`, `backup.sh` | the Backups page; the Jobs, CronJobs and PVCs it makes; what the Jobs run |
 | `frontend/src/Nodes.tsx`, `Network.tsx` | nodes, network objects |
 | `frontend/src/Workloads.tsx` | the Kubernetes side: workload lists and pages, logs, restart, scale, YAML |
 | `frontend/src/K8sNetwork.tsx` | the Kubernetes side's Network page: services, Gateway API gateways and routes |
@@ -441,6 +444,30 @@ Outside a cluster: `-s3-endpoint`, `-s3-bucket`, `-s3-prefix`, `-s3-region`, and
   code (`dvSource`) but hidden; "Clone VM" still shows them for a VM built that way.
 - `kubeconfig.yaml` at the repo root is git-ignored and kept out of the image; never commit it.
 
+### Backups
+
+`backups.enabled=true` creates the ServiceAccount `korepilot-backup` in `backups.namespaces` (default: the VM
+namespace) and lets the administrators (`admins`) create Jobs there. The target is set on the Backups page and kept
+in the Secret `korepilot-backup`. How it works, all in the VM namespace:
+
+- a backup is two Jobs, a schedule two CronJobs (`frontend/src/backup.sh`). The first takes a
+  `VirtualMachineSnapshot`, makes PVCs from it and releases the second, created suspended, which copies them with
+  [restic](https://restic.net). PVCs and snapshot belong to the copy's Job and go with it, minutes after it worked;
+  what a failed run left is deleted by the next one. While a copy still runs, the next run is skipped;
+- the storage needs a `VolumeSnapshotClass` and block volumes. All disks are from the same snapshot; with the guest
+  agent the filesystems are frozen while it is taken. The **Consistency** column says what each backup got;
+- one restic snapshot per disk, then the VM's definition; a run without the definition is shown as incomplete;
+- the list of backups is the log of a small Job that reads the repository;
+- a restore fills blank PVCs, then creates the VM, stopped. Zeros are written too, so a restored thin volume takes
+  its full size until the guest trims it.
+
+The Jobs use two images, to preload on an air-gapped cluster: `docker.io/restic/restic:0.20.0` (another one can be
+set with the target) and `registry.k8s.io/kubectl:v1.36.6`.
+
+Creating Jobs means running any pod in the namespace, so tenant users and `loginAccount` can't. VM operators can
+list the namespace's Secrets, the repository password and S3 keys included: give a tenant's namespace its own
+bucket and keys.
+
 ### YAML editing
 
 **Edit** in the YAML drawer (VMs, workloads, services, gateways and routes) needs `update` on the object. The
@@ -466,8 +493,14 @@ their Edit stays greyed out for that account. Apply is a `PUT` with the `resourc
 - Installed in the cluster with Helm, behind Envoy: sign-in, a Windows Server VHDX uploaded to the image store
   and imported by CDI, a DataVolume cloned into a new VM's root disk, a Windows VM booted, VNC through Envoy.
 
+- YAML editing: the editor's requests as server-side dry runs on a VM, a Deployment and a Service (an edit, an
+  unknown field, an old resourceVersion); the editor itself in a browser against a fake API server.
+- Backups (kubeconfig mode, TopoLVM, RustFS): a running VM's two disks (64 + 256 GiB) from one frozen snapshot, by
+  hand; a schedule with overlapping runs, a killed copy and a killed snapshot Job, each followed by a run that worked;
+  a deletion; a restore into a new VM.
+
 **Not verified yet**: a serial session through Envoy with a guest that writes to it (Linux, or Windows with EMS);
-YAML editing against a real API server (checked in a browser against a fake one).
+backups signed in as an administrator (token mode); booting a restored VM.
 
 ## Next steps (in order)
 

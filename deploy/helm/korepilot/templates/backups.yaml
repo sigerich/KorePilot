@@ -1,0 +1,97 @@
+{{- /*
+Backups page (frontend/src/Backups.tsx): the ServiceAccount its Jobs run as, and the administrators' right to make
+them. Creating Jobs means running any pod in the namespace, so tenant users and loginAccount don't get it.
+*/ -}}
+{{- if .Values.backups.enabled }}
+{{- $name := include "korepilot.fullname" . }}
+{{- $acctNs := include "korepilot.accountsNamespace" . }}
+{{- $labels := include "korepilot.labels" . }}
+{{- $admins := .Values.admins | default list }}
+{{- range $ns := .Values.backups.namespaces | default (list .Values.loginAccount.vmNamespace) | uniq }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: korepilot-backup
+  namespace: {{ $ns }}
+  labels: {{- $labels | nindent 4 }}
+# Only the Jobs that need the API mount its token.
+automountServiceAccountToken: false
+---
+# A backup reads the VM's definition, takes its snapshot, makes PVCs from it and deletes both; a restore creates the
+# new VM. Anyone who can create VMs in the namespace can mount this account's token: it gets nothing vm-operator
+# lacks but a look at snapshot contents, and Jobs: it can see, stop or delete them. Never the right to create pods or
+# Jobs, and a Job's image and command can't be patched.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: korepilot-backup
+  namespace: {{ $ns }}
+  labels: {{- $labels | nindent 4 }}
+rules:
+  - apiGroups: [kubevirt.io]
+    resources: [virtualmachines]
+    verbs: [get, create]
+  - apiGroups: [snapshot.kubevirt.io]
+    resources: [virtualmachinesnapshots]
+    verbs: [get, list, watch, create, delete]
+  - apiGroups: [snapshot.kubevirt.io]
+    resources: [virtualmachinesnapshotcontents]
+    verbs: [get]
+  - apiGroups: [snapshot.storage.k8s.io]
+    resources: [volumesnapshots]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, list, watch, create, delete]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: korepilot-backup
+  namespace: {{ $ns }}
+  labels: {{- $labels | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: korepilot-backup }
+subjects: [{ kind: ServiceAccount, name: korepilot-backup, namespace: {{ $ns }} }]
+{{- if $admins }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-backup-admin
+  namespace: {{ $ns }}
+  labels: {{- $labels | nindent 4 }}
+rules:
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch, create, update, patch, delete]
+  # the target's Secret, korepilot-backup
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [korepilot-backup]
+    verbs: [get, patch]
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    resourceNames: [korepilot-backup]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-backup-admins
+  namespace: {{ $ns }}
+  labels: {{- $labels | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}-backup-admin }
+subjects:
+  {{- range $u := $admins }}
+  - { kind: ServiceAccount, name: {{ printf "admin-%s" (include "korepilot.userName" $u) }}, namespace: {{ $acctNs }} }
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
