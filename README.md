@@ -123,7 +123,7 @@ permissions of its own (unless [password sign-in](#password-sign-in) is on); it 
 the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.43      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.44      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -138,7 +138,7 @@ The chart is also published as an OCI artifact, so a cluster can be installed wi
 [docs/install.md](docs/install.md)):
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.43 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.44 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -459,7 +459,10 @@ in the Secret `korepilot-backup`. How it works, all in the VM namespace:
 - one restic snapshot per disk, then the VM's definition; a run without the definition is shown as incomplete;
 - the list of backups is the log of a small Job that reads the repository;
 - a restore fills blank PVCs, then creates the VM, stopped. Zeros are written too, so a restored thin volume takes
-  its full size until the guest trims it.
+  its full size until the guest trims it;
+- a download is a Job that serves one file, once, at an unguessable path. The browser fetches it through the API
+  server's pod proxy (`get` on `pods/proxy`, which the chart gives `admins` in the backup namespaces). What comes
+  back through `/k8s/` runs no script on KorePilot's origin (`Content-Security-Policy: sandbox`).
 
 The Jobs use two images, to preload on an air-gapped cluster: `docker.io/restic/restic:0.20.0` (another one can be
 set with the target) and `registry.k8s.io/kubectl:v1.36.6`.

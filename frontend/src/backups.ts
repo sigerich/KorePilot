@@ -8,7 +8,7 @@ import type { KObj, Res } from './k8s';
 import type { VM } from './vm';
 
 export const SECRET = 'korepilot-backup'; // the target, and the ServiceAccount the pods run as
-export const LABEL = 'korepilot.io/backup'; // run (the copy) | snap | schedule | schedule-snap | restore | list | delete; temp: PVCs, snapshots
+export const LABEL = 'korepilot.io/backup'; // run (the copy) | snap | schedule | schedule-snap | restore | list | delete | download; temp: PVCs, snapshots
 const SET_LABEL = 'korepilot.io/backup-set';
 export const VM_LABEL = 'korepilot.io/backup-vm';
 export const RESTORE_LABEL = 'korepilot.io/restore-job';
@@ -179,6 +179,30 @@ export const snapOf = (copy: string) => copy.replace(/-copy-(\d+)$/, '-snap-$1')
 export const listJob = (g: Target, ns: string) => job(ns, jobName('backup-list'), labels('list'), jobSpec([restic(g, ns, 'restic', 'list', {})], [], { ttl: 24 * HOUR, labels: labels('list') }));
 export const deleteJob = (g: Target, ns: string, b: Backup) =>
   job(ns, jobName('backup-delete', b.vm), labels('delete', b.vm), jobSpec([restic(g, ns, 'restic', 'delete', { IDS: b.ids.join(' ') })], [], { ttl: HOUR, labels: labels('delete', b.vm) }), { 'korepilot.io/run': b.run });
+
+/** One file of a backup, for the browser: a disk (compressed) or the VM's definition. */
+export type BackupFile = { name: string; id: string; src: string; size?: number };
+export function filesOf(b: Backup): BackupFile[] {
+  const d = new Date(b.time), two = (n: number) => String(n).padStart(2, '0');
+  const at = `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}`;
+  return [
+    ...b.disks.map((x) => ({ name: `${b.vm}-${x.name}-${at}.img.gz`, id: x.id, src: `/${x.name}.img`, size: x.size })),
+    ...(b.vmId ? [{ name: `${b.vm}-${at}.json`, id: b.vmId, src: '/vm.json' }] : []),
+  ];
+}
+const PORT = 8080;
+/** Serves the file at a path only this Job's readers know: the pod's port is open to the whole cluster. */
+export function downloadJob(g: Target, ns: string, b: Backup, f: BackupFile) {
+  const env = { ID: f.id, SRC: f.src, FILE: f.name, GZ: f.name.endsWith('.gz') ? '1' : '', KEY: newPassword() };
+  const c = { ...restic(g, ns, 'restic', 'download', env), ports: [{ containerPort: PORT }], readinessProbe: { exec: { command: ['test', '-f', '/run/kp/ready'] }, periodSeconds: 1 } };
+  return job(ns, jobName('backup-download', b.vm), labels('download', b.vm), jobSpec([c], [], { ttl: HOUR / 6, labels: labels('download', b.vm) }), { 'korepilot.io/run': b.run, 'korepilot.io/file': f.name });
+}
+/** Where to fetch it, below the API server's address, once its pod is ready. */
+export function downloadPath(j: KObj, pod?: KObj): string | undefined {
+  const key = j.spec?.template?.spec?.containers?.[0]?.env?.find((e: any) => e.name === 'KEY')?.value;
+  const ready = pod?.status?.conditions?.some((c: any) => c.type === 'Ready' && c.status === 'True');
+  return key && ready ? `/api/v1/namespaces/${j.metadata.namespace}/pods/${pod!.metadata.name}:${PORT}/proxy/${key}` : undefined;
+}
 
 export type Schedule = { cron: string; timeZone: string; keep: number };
 export const cronName = (vm: string) => `backup-${vm}`.slice(0, 40).replace(/[-.]+$/, '');

@@ -4,11 +4,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import {
-  Backup, backupJobs, Consistency, CRONS, cronJobs, deleteJob, Disk, disksOf, IMAGE, jobEnd, JOBS, JobState, jobState, LABEL, listJob, newPassword,
+  Backup, BackupFile, backupJobs, Consistency, CRONS, cronJobs, deleteJob, Disk, disksOf, downloadJob, downloadPath, filesOf, IMAGE, jobEnd, JOBS, JobState, jobState, LABEL, listJob, newPassword,
   parseList, Pvc, PVCS, RESTORE_LABEL, restoreJob, s3Keys, Schedule, scheduleOf, SECRET, secretOf, SECRETS, snapOf, stale, Target, targetOf, VM_LABEL,
 } from './backups';
 import { t } from './i18n';
-import { IconArchive, IconClock, IconPencil, IconPlus, IconRefresh, IconRestore, IconSearch, IconTrash, IconX } from './Icons';
+import { IconArchive, IconClock, IconDownload, IconPencil, IconPlus, IconRefresh, IconRestore, IconSearch, IconTrash, IconX } from './Icons';
 import { base, k8s, KObj, resPath, useCan } from './k8s';
 import { ConfirmDelete, Dialog } from './Snapshots';
 import { Card, CopyButton, Field, HelpLink, KV } from './ui';
@@ -337,6 +337,33 @@ function RestoreDialog({ ctx, ns, target, b, vms, pvcs, onClose }: { ctx: string
 
 const CONS: Record<Consistency, string> = { offline: 'Offline (VM stopped)', frozen: 'Online · filesystems frozen', crash: 'Online · crash-consistent' };
 
+/** The files of a backup, each downloaded by a Job of its own (`jobs`: this backup's). Closing it stops nothing. */
+function DownloadDialog({ b, stateOf, start, onClose }: { b: Backup; stateOf: (file: string) => string | undefined; start: (f: BackupFile) => Promise<unknown>; onClose: () => void }) {
+  const { busy, err, submit } = useSubmit(() => {});
+  return (
+    <Dialog title={t('Download a backup')} onClose={onClose} foot={<><span className="spacer" /><button className="btn" onClick={onClose}>{t('Close')}</button></>}>
+      <p className="snap-lead">{t('Backup of {vm}, {date}', { vm: b.vm, date: new Date(b.time).toLocaleString() })}</p>
+      <table className="mini">
+        <tbody>
+          {filesOf(b).map((f) => {
+            const state = stateOf(f.name);
+            return (
+              <tr key={f.name}>
+                <td className="wrap"><span className="mono">{f.name}</span><div className="muted sub">{f.size ? t('disk, {n} before compression', { n: fmtBytes(f.size) ?? '' }) : t('the VM’s definition')}</div></td>
+                <td className="col-actions">{state ? <span className="muted">{t(state)}</span>
+                  : <button className="btn btn-sm" disabled={busy} onClick={() => submit(() => start(f))}><IconDownload /> {t('Download')}</button>}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="muted sub">{t('The browser starts the download after a few seconds; keep KorePilot open until then. A disk is compressed on the way, at about 100 to 250 MB/s, and the browser can’t tell how much is left.')}</p>
+      <p className="muted sub">{t('The files are not encrypted. To use a disk elsewhere, upload it on the Images page of the other KorePilot and make a VM from it.')}</p>
+      <Problems list={[]} err={err} />
+    </Dialog>
+  );
+}
+
 export function BackupsView({ ctx, ns, snapV, noSnap, vms, vmis }: { ctx: string; ns: string; snapV?: string; noSnap: boolean; vms: VM[]; vmis: VMI[] }) {
   const poll = <T,>(key: string, path: string, every = 5_000) =>
     useQuery({ queryKey: ['backups', ctx, ns, key], retry: false, refetchOnMount: 'always', refetchInterval: every, queryFn: () => k8s<{ items: T[] }>(ctx, path).then((l) => l.items ?? []) });
@@ -357,7 +384,7 @@ export function BackupsView({ ctx, ns, snapV, noSnap, vms, vmis }: { ctx: string
   const [filter, setFilter] = useState('');
   const [err, setErr] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<{ kind: 'target' } | { kind: 'now' } | { kind: 'schedule'; vm?: string } | { kind: 'restore'; b: Backup }>();
+  const [dialog, setDialog] = useState<{ kind: 'target' } | { kind: 'now' } | { kind: 'schedule'; vm?: string } | { kind: 'restore' | 'download'; b: Backup }>();
   const [deleting, setDeleting] = useState<{ name: string; go: () => Promise<unknown> }>();
   const [logsOf, setLogsOf] = useState<KObj>();
 
@@ -370,6 +397,30 @@ export function BackupsView({ ctx, ns, snapV, noSnap, vms, vmis }: { ctx: string
   const podOf = (j: KObj) => podsQ.data?.filter((p) => p.metadata.ownerReferences?.some((r) => r.uid === j.metadata.uid))
     .sort((a, b) => (b.metadata.creationTimestamp ?? '').localeCompare(a.metadata.creationTimestamp ?? ''))[0];
   const ready = can === true && account.data === true && !!snapV;
+  const canFetch = useCan(ctx, ns, 'get', { version: 'v1', plural: 'pods', namespaced: true }, '', 'proxy');
+
+  // Downloads asked for on this page: the browser fetches each once, as soon as its pod is ready.
+  const wanted = useRef(new Set<string>()), begun = useRef(new Set<string>());
+  const fileUrl = (j: KObj) => { const p = downloadPath(j, podOf(j)); return p && base(ctx) + p; };
+  useEffect(() => {
+    for (const j of of('download')) {
+      const url = wanted.current.has(j.metadata.name) && fileUrl(j);
+      if (!url) continue;
+      wanted.current.delete(j.metadata.name);
+      begun.current.add(j.metadata.name);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = '';
+      document.body.append(a);
+      a.click();
+      a.remove();
+    }
+  });
+  const download = async (b: Backup, f: BackupFile) => {
+    const j = await create(ctx, ns, JOBS, downloadJob(target!, ns, b, f));
+    wanted.current.add(j.metadata.name);
+    await jobsQ.refetch();
+  };
 
   // The newest list Job that worked, and its log. Older results stay on screen while a newer one runs.
   const lists = of('list');
@@ -443,14 +494,14 @@ export function BackupsView({ ctx, ns, snapV, noSnap, vms, vmis }: { ctx: string
       const failed = jobState(snap) === 'failed';
       return { j, kind, s: failed ? 'failed' : 'running', text: failed ? 'Failed' : 'Taking the snapshot', pod: podOf(snap), names };
     }
-    return { j, kind, s, text: kind === 'run' && s === 'running' ? 'Copying' : STATE[s], pod, names };
+    return { j, kind, s, text: kind === 'run' && s === 'running' ? 'Copying' : kind === 'download' && s === 'running' ? 'Downloading' : STATE[s], pod, names };
   };
   const activity = [
-    ...of('run', 'delete', 'restore').map(row).filter((r) => r.kind === 'restore' || r.s !== 'done'),
+    ...of('run', 'delete', 'restore', 'download').map(row).filter((r) => r.kind === 'restore' || r.s !== 'done'),
     ...of('snap').filter((j) => !jobs.some((x) => snapOf(x.metadata.name) === j.metadata.name && x !== j) && jobState(j) === 'failed').map(row),
     ...lists.slice(0, 1).map(row).filter((r) => r.s === 'failed'),
   ].sort((a, b) => (b.j.metadata.creationTimestamp ?? '').localeCompare(a.j.metadata.creationTimestamp ?? ''));
-  const KIND: Record<string, string> = { run: 'Backup', snap: 'Backup', delete: 'Deletion', restore: 'Restore', list: 'List' };
+  const KIND: Record<string, string> = { run: 'Backup', snap: 'Backup', delete: 'Deletion', restore: 'Restore', download: 'Download', list: 'List' };
   /** Why a pod isn't running yet: its image, its volumes, the scheduler. */
   const waiting = (p?: KObj): string | undefined => {
     const why = p?.status?.initContainerStatuses?.[0]?.state?.waiting?.reason ?? p?.status?.containerStatuses?.[0]?.state?.waiting?.reason
@@ -502,6 +553,7 @@ export function BackupsView({ ctx, ns, snapV, noSnap, vms, vmis }: { ctx: string
                         <td><span className={`pill ${TONE[s]}`}>{t(text)}</span>{s === 'pending' && waiting(pod) && <span className="muted sub"> {waiting(pod)}</span>}</td>
                         <td className="muted">{when(j.metadata.creationTimestamp)}</td>
                         <td className="col-actions">
+                          {kind === 'download' && s === 'running' && !begun.current.has(j.metadata.name) && fileUrl(j) && <a className="btn btn-sm" href={fileUrl(j)} download title={t('If the page that asked for it was closed: {f}', { f: j.metadata.annotations?.['korepilot.io/file'] ?? '' })}><IconDownload /> {t('Save')}</a>}{' '}
                           <button className="btn btn-sm" disabled={!pod} onClick={() => setLogsOf(pod)}>{t('Logs')}</button>
                           <button className="icon-btn danger" disabled={busy || !ready} title={s === 'done' || s === 'failed' ? t('Remove from the list') : t('Cancel')} onClick={() => (s === 'done' ? act(drop) : setDeleting({ name: j.metadata.name, go: drop }))}><IconTrash /></button>
                         </td>
@@ -535,6 +587,7 @@ export function BackupsView({ ctx, ns, snapV, noSnap, vms, vmis }: { ctx: string
                     <td className="muted">{b.sched ? t('schedule') : t('hand')}</td>
                     <td className="col-actions">
                       <button className="btn btn-sm" disabled={!ready || !b.vmId || goingAway.has(b.run)} onClick={() => setDialog({ kind: 'restore', b })}><IconRestore /> {t('Restore')}</button>
+                      <button className="icon-btn" title={canFetch === false ? t('Your token does not allow this') : t('Download')} disabled={!ready || canFetch === false || goingAway.has(b.run)} onClick={() => setDialog({ kind: 'download', b })}><IconDownload /></button>
                       <button className="icon-btn danger" title={t('Delete')} disabled={!ready || busy || goingAway.has(b.run)} onClick={() => setDeleting({ name: `${b.vm} · ${new Date(b.time).toLocaleString()}`, go: () => create(ctx, ns, JOBS, deleteJob(target, ns, b)) })}><IconTrash /></button>
                     </td>
                   </tr>
@@ -583,6 +636,10 @@ export function BackupsView({ ctx, ns, snapV, noSnap, vms, vmis }: { ctx: string
       {dialog?.kind === 'target' && <TargetDialog ctx={ctx} ns={ns} cur={target} secrets={secretsQ.data ?? []} onClose={close} />}
       {(dialog?.kind === 'now' || dialog?.kind === 'schedule') && target && snapV && (
         <BackupDialog ctx={ctx} ns={ns} target={target} snapV={snapV} vms={vms} vmis={vmis} pvcs={pvcs} crons={crons} schedule={dialog.kind === 'schedule'} vm={dialog.kind === 'schedule' ? dialog.vm : undefined} onClose={close} />
+      )}
+      {dialog?.kind === 'download' && target && (
+        <DownloadDialog b={dialog.b} onClose={close} start={(f) => download(dialog.b, f)}
+          stateOf={(file) => activity.find((r) => r.kind === 'download' && r.s !== 'failed' && r.j.metadata.annotations?.['korepilot.io/file'] === file)?.text} />
       )}
       {dialog?.kind === 'restore' && target && <RestoreDialog ctx={ctx} ns={ns} target={target} b={dialog.b} vms={vms} pvcs={pvcs} onClose={close} />}
       {deleting && <ConfirmDelete what={t('Delete')} name={deleting.name} busy={busy} onOk={() => act(deleting.go)} onCancel={() => setDeleting(undefined)} />}

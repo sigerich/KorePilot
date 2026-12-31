@@ -79,6 +79,9 @@ export const IconPower = (p: P) => (
 export const IconSnow = (p: P) => (
   <svg {...base(p)}><path d="M12 2v20M4.9 7l14.2 10M4.9 17 19.1 7M9 4l3 2 3-2M9 20l3-2 3 2" /></svg>
 );
+export const IconDownload = (p: P) => (
+  <svg {...base(p)}><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14" /></svg>
+);
 export const IconTrash = (p: P) => (
   <svg {...base(p)}><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
 );

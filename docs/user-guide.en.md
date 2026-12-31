@@ -250,6 +250,9 @@ another server; a bucket in the same cluster is fine for a test only.
 - **Restore** makes a new VM, with a new MAC address (and IP, if cloud-init sets it). The original is not touched.
   The VM appears once its disks are filled, and stays stopped until you start it. Settings made inside the guest
   come along: check them before running both.
+- **Download** (the arrow) saves a backup's files on your computer: each disk as a compressed image (`.img.gz`), and
+  the VM's definition (`.json`). Keep KorePilot open until the browser starts the download. To move the VM to another
+  KorePilot, upload the disk on its [Images](#images) page and make a VM from it. These files are **not encrypted**.
 - **Activity** shows what is running and what failed, with its **Logs**.
 
 Only block volumes are backed up. The state of a virtual TPM or saved UEFI variables is not.

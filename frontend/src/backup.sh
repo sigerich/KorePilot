@@ -13,6 +13,8 @@
 #              (2nd, kubectl: has the Job deleted soon; the PVCs and the snapshot are its own and go with it)
 #   restore    IDS="root=<id> …" VMID NAME MAC IP, blank disks at /dev/kp/<name>; then creates the VM, stopped
 #   list | delete IDS="<id> …"
+#   download   ID SRC=/root.img FILE=<name for the browser> GZ=1|"" KEY: one file over HTTP, at /<KEY> on port 8080.
+#              The page fetches it through the API server's pod proxy; the Job ends once it was fetched whole.
 #
 # One run is one restic snapshot per disk (<disk>.img) and then vm.json, the VM's definition. vm.json goes last: a
 # run without it is incomplete. Tags tie them together: kp, vm=, run=, disk=, cons=, sched=.
@@ -178,6 +180,44 @@ list)
     printf 'KP-LIST '
     r snapshots --json --tag kp | jq -c 'map({id, time, tags, paths, summary})'
   else echo 'KP-LIST []'; fi
+  ;;
+download)
+  # What nc runs per connection, the socket as stdin and stdout. In chunks: without the last one the browser knows
+  # that the file is not whole.
+  cat >/cache/serve <<'EOF'
+trap '' PIPE
+exec 2>/proc/1/fd/2
+read -r method path _ || exit 0
+while read -r h; do [ "${#h}" -gt 1 ] || break; done
+if [ "$method $path" != "GET /$KEY" ]; then
+  printf 'HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+  exit 0
+fi
+me=/run/kp/busy.$$ c=/cache/chunk.$$ rc=/cache/rc.$$
+touch "$me"
+trap 'rm -f "$me" "$c" "$rc"' EXIT
+echo "== sending $FILE" >&2
+printf 'HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename="%s"\r\nCache-Control: no-store\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n' "$FILE"
+{ restic --retry-lock 30m dump "$ID" "$SRC"; echo $? >"$rc"; } | if [ -n "$GZ" ]; then gzip -1; else cat; fi | {
+  while dd bs=4M count=1 iflag=fullblock of="$c" 2>/dev/null; n=$(stat -c %s "$c"); [ "$n" -gt 0 ]; do
+    { printf '%x\r\n' "$n" && cat "$c" && printf '\r\n'; } 2>/dev/null || { echo "== the browser stopped" >&2; exit 0; }
+  done
+  if [ "$(cat "$rc")" = 0 ]; then
+    printf '0\r\n\r\n' && touch /run/kp/done
+  else
+    touch /run/kp/failed
+  fi
+}
+EOF
+  nc -lk -p 8080 -e sh /cache/serve &
+  touch /run/kp/ready
+  idle=0
+  while sleep 2; do
+    [ ! -f /run/kp/done ] || { sleep 3; echo "== done"; exit 0; }
+    [ ! -f /run/kp/failed ] || exit 1
+    if ls /run/kp/busy.* >/dev/null 2>&1; then idle=0; else idle=$((idle + 2)); fi
+    [ $idle -lt 600 ] || { echo "Nobody fetched the file for 10 minutes."; exit 1; }
+  done
   ;;
 delete)
   alone forget --prune $IDS

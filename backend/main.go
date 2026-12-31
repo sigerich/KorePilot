@@ -337,7 +337,8 @@ func (s *server) initToken(apiServer, caFile string, insecure, inCluster bool) e
 				pr.Out.Header.Set("Authorization", bearer+c.Value)
 			}
 		},
-		ErrorHandler: proxyError(s.cluster),
+		ModifyResponse: inert,
+		ErrorHandler:   proxyError(s.cluster),
 	}
 	return nil
 }
@@ -580,6 +581,16 @@ func rewriteTo(pr *httputil.ProxyRequest, target *url.URL) {
 	pr.Out.Header.Del("Origin")
 }
 
+// inert keeps what the API server passes on from inside the cluster (pods/proxy, services/proxy: any pod, or the guest
+// of a VM) from acting on KorePilot's own origin, with the user's session: a page of theirs, opened by its address,
+// runs no script, and they can't set a cookie. fetch(), WebSockets and downloads are not concerned.
+func inert(r *http.Response) error {
+	r.Header.Set("Content-Security-Policy", "sandbox")
+	r.Header.Set("X-Content-Type-Options", "nosniff")
+	r.Header.Del("Set-Cookie")
+	return nil
+}
+
 func proxyError(name string) func(http.ResponseWriter, *http.Request, error) {
 	return func(w http.ResponseWriter, r *http.Request, err error) {
 		log.Printf("proxy %s %s: %v", name, r.URL.Path, err)
@@ -613,7 +624,8 @@ func (s *server) proxyFor(ctxName string) (*httputil.ReverseProxy, error) {
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			rewriteTo(pr, target) // client-go sets its own Authorization
 		},
-		ErrorHandler: proxyError(ctxName),
+		ModifyResponse: inert,
+		ErrorHandler:   proxyError(ctxName),
 	}
 	actual, _ := s.proxies.LoadOrStore(ctxName, p)
 	return actual.(*httputil.ReverseProxy), nil

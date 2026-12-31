@@ -269,6 +269,10 @@ Utilisez un stockage sur un autre serveur ; un bucket dans le même cluster ne c
 - **Restaurer** crée une nouvelle VM, avec une nouvelle adresse MAC (et IP, si cloud-init la définit). L'original n'est
   pas touché. La VM apparaît une fois ses disques remplis, et reste arrêtée jusqu'à ce que vous la démarriez. Les
   réglages faits dans l'invité suivent : vérifiez-les avant de faire tourner les deux.
+- **Télécharger** (la flèche) enregistre les fichiers d'une sauvegarde sur votre ordinateur : chaque disque en image
+  compressée (`.img.gz`), et la définition de la VM (`.json`). Gardez KorePilot ouvert jusqu'à ce que le navigateur
+  lance le téléchargement. Pour déplacer la VM vers un autre KorePilot, déposez le disque sur sa page
+  [Images](#images) et créez une VM à partir de lui. Ces fichiers ne sont **pas chiffrés**.
 - **Activité** montre ce qui tourne et ce qui a échoué, avec les **Journaux**.
 
 Seuls les volumes en mode bloc sont sauvegardés. L'état d'un TPM virtuel et les variables UEFI enregistrées ne le sont
