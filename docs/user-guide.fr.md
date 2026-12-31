@@ -67,7 +67,7 @@ elle tourne, et **⋯** pour le reste. Les mêmes actions sont sur la page de la
 | **Geler / Dégeler les systèmes de fichiers** | L'invité vide ses caches et gèle ses disques, pour une sauvegarde cohérente. Les écritures dans l'invité attendent le dégel (automatique après 5 minutes). Nécessite l'agent invité. |
 | **Migrer** | Déplace la VM en marche vers un autre nœud sans l'arrêter : voir [Migration à chaud](#migrate). Possible seulement si la page de la VM indique *Migration à chaud : Possible*. |
 | **Prendre un snapshot** | Voir [Snapshots](#snapshots). |
-| **Voir le YAML** | Affiche la définition Kubernetes de la VM, avec un bouton pour la copier. |
+| **Voir le YAML** | Affiche la définition Kubernetes de la VM, à copier ou à [modifier](#yaml). |
 | **Supprimer la VM** | Supprime la VM et les disques qu'elle a créés. Les disques attachés avec *L'utiliser directement* sont conservés. Irréversible. |
 
 Les actions qui arrêtent ou suppriment demandent une confirmation. Une action grisée indique pourquoi au survol.
@@ -119,6 +119,23 @@ Tant que la VM n'a pas redémarré, sa page affiche **En attente d'un redémarra
 *vCPU 8 → 12 · Mémoire 16 GiB → 32 GiB · Disque disk1 ajouté*) et un bouton **Redémarrer**, et la liste des VM la marque **Redémarrage
 requis**. Il en va de même des changements faits dans le YAML ou avec `kubectl`. Si le nœud n'a pas la place pour
 la nouvelle taille, la VM reste en attente après le redémarrage : réduisez la taille pour la démarrer.
+
+<a id="yaml"></a>
+### Modifier le YAML
+
+Pour les réglages que les pages ne proposent pas : ouvrez le **YAML** et cliquez sur **Modifier**. Le statut et les
+champs remplis par le cluster sont omis. La ligne du bas liste vos modifications ; **Appliquer** les enregistre. Un
+champ mal orthographié est refusé et nommé, et votre texte reste. Le nom, le namespace et le kind ne peuvent pas
+changer.
+
+- Une VM en marche prend la plupart des changements à son prochain redémarrage : sa page affiche alors **En attente
+  d'un redémarrage**.
+- Modifier le modèle de pod d'un Deployment, StatefulSet ou DaemonSet remplace en général ses pods.
+- Si quelqu'un a modifié l'objet pendant votre édition, rien n'est enregistré : l'éditeur réunit ses modifications et
+  les vôtres, et liste les valeurs que vous avez tous deux changées (les vôtres sont gardées). Vérifiez, puis
+  **Appliquer** de nouveau, ou **Abandonner mes modifications, garder les leurs**.
+
+**Modifier** est grisé quand votre compte n'a pas le droit de modifier l'objet.
 
 <a id="consoles"></a>
 ## Consoles
@@ -486,7 +503,7 @@ Deployments, StatefulSets, DaemonSets, Jobs, CronJobs et Pods. Choisissez un nam
 gardez *Tous les namespaces*, et filtrez par nom ou par image.
 
 Cliquez sur un nom pour ouvrir sa page : état, pods, conteneurs, conditions, labels et événements. **YAML**
-montre sa définition, en lecture seule.
+montre sa définition, que vous pouvez [modifier](#yaml) si votre compte en a le droit.
 
 | Action | Effet |
 |---|---|

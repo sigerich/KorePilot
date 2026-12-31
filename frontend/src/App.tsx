@@ -18,7 +18,7 @@ import { Vnc } from './Vnc';
 import { Wizard } from './Wizard';
 import { K8sNetwork } from './K8sNetwork';
 import { KIND_LIST, KINDS, parseWorkload, WorkloadsView } from './Workloads';
-import { HelpLink, ThemeSwitch, YamlDrawer } from './ui';
+import { HelpLink, ThemeSwitch } from './ui';
 import { hasTag, tagsOf, tagText } from './tags';
 
 // the user guide (and its Markdown) is its own chunk, loaded on first visit
@@ -26,6 +26,7 @@ const HelpView = lazy(() => import('./Help'));
 import { LANGS, setLang, t, useLang } from './i18n';
 import { AuthInfo, Login } from './Login';
 import { UNAUTHORIZED } from './k8s';
+import { YamlDrawer } from './YamlDrawer';
 
 type Ctxs = { current: string; contexts: { name: string; cluster: string; namespace: string }[]; vmNamespace?: string; auth?: AuthInfo };
 const contextsQuery = { queryKey: ['contexts'], queryFn: async (): Promise<Ctxs> => (await fetch('/api/contexts')).json() };
@@ -555,7 +556,7 @@ function Console() {
           onClose={() => setSnapOf(undefined)}
         />
       )}
-      {yamlOf && <YamlDrawer o={yamlOf} onClose={() => setYamlOf(undefined)} />}
+      {yamlOf && ctx && <YamlDrawer ctx={ctx} res={R.vms} o={yamlOf} onClose={() => setYamlOf(undefined)} />}
     </div>
   );
 }

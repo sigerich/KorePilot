@@ -66,7 +66,7 @@ running, and **⋯** for the rest. The same actions are on the VM page.
 | **Freeze / Unfreeze filesystems** | Makes the guest flush and freeze its disks, for a consistent backup. Writes inside the guest wait until you unfreeze (automatic after 5 minutes). Needs the guest agent. |
 | **Migrate** | Moves the running VM to another node without stopping it: see [Live migration](#migrate). Only possible when the VM page shows *Live migration: Possible*. |
 | **Take snapshot** | See [Snapshots](#snapshots). |
-| **View YAML** | Shows the VM's Kubernetes definition, with a copy button. |
+| **View YAML** | Shows the VM's Kubernetes definition, to copy or [edit](#yaml). |
 | **Delete VM** | Removes the VM and the disks it created. Disks you attached with *Use it directly* are kept. Cannot be undone. |
 
 Actions that stop or remove something ask for confirmation first. A greyed-out action shows why when you hover
@@ -117,6 +117,21 @@ Until the VM restarts, its page shows **Waiting for a restart** with what change
 Memory 16 GiB → 32 GiB · Disk disk1 added*) and a **Restart** button, and the VM list marks it **Restart needed**. The same applies to
 changes made in the YAML or with `kubectl`. If the node has no room for the new size, the VM stays pending after
 the restart: lower the size again to start it.
+
+<a id="yaml"></a>
+### Edit the YAML
+
+For settings the pages don't offer: open the **YAML** and press **Edit**. The status and the fields the cluster
+sets itself are left out. The bottom line lists what you changed; **Apply** saves it. A mistyped field is refused
+with its name, and your text stays. The name, namespace and kind can't be changed.
+
+- A running VM takes most changes at its next restart: its page then shows **Waiting for a restart**.
+- Changing the pod template of a Deployment, StatefulSet or DaemonSet usually replaces its pods.
+- If someone else changed the object while you were editing, nothing is saved: the editor shows their changes and
+  yours together, and lists the values you both changed (yours are kept). Check, then **Apply** again, or
+  **Drop my changes, keep theirs**.
+
+**Edit** is greyed out when your account may not update the object.
 
 <a id="consoles"></a>
 ## Consoles
@@ -450,7 +465,7 @@ DaemonSets, Jobs, CronJobs and Pods. Pick a namespace at the top right, or keep 
 name or image.
 
 Click a name for its page: status, pods, containers, conditions, labels and events. **YAML** shows its
-definition, read-only.
+definition, which you can [edit](#yaml) if your account may update it.
 
 | Action | What it does |
 |---|---|

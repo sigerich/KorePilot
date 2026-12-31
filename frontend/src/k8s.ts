@@ -43,6 +43,13 @@ export function resPath(res: Res, ns?: string, name?: string) {
   return `${root}${nsPart}/${res.plural}${name ? `/${encodeURIComponent(name)}` : ''}`;
 }
 
+/** An error answer of the API server, with its HTTP status (409: the object changed since it was read). */
+export class K8sError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 export async function k8s<T = any>(ctx: string, path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(base(ctx) + path, {
     ...init,
@@ -59,7 +66,7 @@ export async function k8s<T = any>(ctx: string, path: string, init?: RequestInit
     body = undefined;
   }
   if (r.status === 401) unauthorized();
-  if (!r.ok) throw new Error(body?.message ?? (text.trim() || `${r.status} ${r.statusText}`));
+  if (!r.ok) throw new K8sError(body?.message ?? (text.trim() || `${r.status} ${r.statusText}`), r.status);
   return body as T;
 }
 

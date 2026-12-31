@@ -26,7 +26,7 @@ It is also built into the app: **Help** in the sidebar, or the **?** next to a p
 ## Features
 
 - **Virtual machines**: list joined with VMIs (status, node, IP), start / stop / restart / pause / freeze /
-  migrate / delete, YAML view with copy, detail page (disks, network, events, snapshots, metrics),
+  migrate / delete, YAML view with copy and [editing](#yaml-editing), detail page (disks, network, events, snapshots, metrics),
   VNC (noVNC) and serial (xterm.js) consoles.
 - **Create VM wizard**: OS profile and size (KubeVirt preferences and instancetypes) or custom cores / memory,
   root disk from S3 / RustFS, from an HTTP URL (KorePilot images by default) or an existing DataVolume (clone it,
@@ -54,7 +54,8 @@ It is also built into the app: **Help** in the sidebar, or the **?** next to a p
 - **Snapshots**: take, list, delete; restore in place or into a new VM (fresh MAC, IP, volume names).
 - **Nodes and network**: node capacity and allocation; NetworkAttachmentDefinitions, Services, NetworkPolicies.
 - **Kubernetes workloads** (the *Kubernetes* side of the sidebar): Deployments, StatefulSets, DaemonSets, Jobs, CronJobs
-  and Pods of every namespace, with their pods, containers, events and YAML; live pod logs; restart and scale.
+  and Pods of every namespace, with their pods, containers, events and YAML; live pod logs; restart, scale and
+  YAML editing.
 - **Metrics**: CPU, memory, network and disk charts per VM and per node, from the Prometheus Headlamp already uses
   (auto-detected by the `headlamp-prometheus=true` label, read through the API server's service proxy).
 - **About**: KorePilot build, and the cluster's Kubernetes / KubeVirt / CDI versions.
@@ -120,7 +121,7 @@ permissions of its own (unless [password sign-in](#password-sign-in) is on); it 
 the `kube-root-ca.crt` ConfigMap.
 
 ```bash
-make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.39      # podman or docker; a registry the cluster can pull from
+make push IMAGE=ghcr.io/sigerich/korepilot TAG=0.2.40      # podman or docker; a registry the cluster can pull from
 make deploy NS=korepilot                                  # helm upgrade --install
 kubectl -n korepilot port-forward svc/korepilot 8080:80   # or through Envoy, see below
 kubectl create token korepilot-user -n korepilot --duration=12h   # paste this on the sign-in page
@@ -135,7 +136,7 @@ The chart is also published as an OCI artifact, so a cluster can be installed wi
 [docs/install.md](docs/install.md)):
 
 ```bash
-helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.39 \
+helm upgrade --install korepilot oci://ghcr.io/sigerich/charts/korepilot --version 0.2.40 \
   -n korepilot --create-namespace --set loginAccount.vmNamespace=my-vms
 ```
 
@@ -392,7 +393,8 @@ Outside a cluster: `-s3-endpoint`, `-s3-bucket`, `-s3-prefix`, `-s3-region`, and
 | `backend/blobs.go` | where both stores keep their files: a directory (PVC) |
 | `backend/s3blobs.go` | … or an S3 bucket (AWS SDK), with its keys read from a Secret |
 | `frontend/src/k8s.ts` | `k8s()` fetch, `useWatchList()` = LIST + streaming WATCH into the React Query cache (410 → relist), 401 → sign-in |
-| `frontend/src/App.tsx` | shell, hash routes, sidebar, context picker (one VM namespace for now), VM table, YAML drawer, auth wrapper |
+| `frontend/src/App.tsx` | shell, hash routes, sidebar, context picker (one VM namespace for now), VM table, auth wrapper |
+| `frontend/src/YamlDrawer.tsx`, `yamlEdit.ts` | an object's YAML: view, edit, conflicts; the diff and three-way merge |
 | `frontend/src/VmDetail.tsx`, `actions.tsx`, `VmSize.tsx` | VM page, VM actions, change size |
 | `frontend/src/Wizard.tsx` | create / clone VM |
 | `frontend/src/tags.ts` | VM tags: labels `tags.korepilot.io/<key>`, parsed from "web, env=prod" |
@@ -404,7 +406,7 @@ Outside a cluster: `-s3-endpoint`, `-s3-bucket`, `-s3-prefix`, `-s3-region`, and
 | `frontend/src/Artifacts.tsx`, `artifacts.ts` | the Artifacts page: folders, uploads, the `curl` hint |
 | `frontend/src/Snapshots.tsx` | snapshots and restores |
 | `frontend/src/Nodes.tsx`, `Network.tsx` | nodes, network objects |
-| `frontend/src/Workloads.tsx` | the Kubernetes side: workload lists and pages, logs, restart, scale |
+| `frontend/src/Workloads.tsx` | the Kubernetes side: workload lists and pages, logs, restart, scale, YAML |
 | `frontend/src/K8sNetwork.tsx` | the Kubernetes side's Network page: services, Gateway API gateways and routes |
 | `frontend/src/Metrics.tsx`, `prom.ts` | charts, Prometheus discovery and queries |
 | `frontend/src/Vnc.tsx`, `Serial.tsx` | consoles |
@@ -439,6 +441,17 @@ Outside a cluster: `-s3-endpoint`, `-s3-bucket`, `-s3-prefix`, `-s3-region`, and
   code (`dvSource`) but hidden; "Clone VM" still shows them for a VM built that way.
 - `kubeconfig.yaml` at the repo root is git-ignored and kept out of the image; never commit it.
 
+### YAML editing
+
+**Edit** in the YAML drawer (VMs, workloads, services, gateways and routes) needs `update` on the object. The
+chart's `vm-operator` role has it for VMs; `loginAccount.workloads.operate` gives only `patch` on workloads, so
+their Edit stays greyed out for that account. Apply is a `PUT` with the `resourceVersion` that was read and
+`fieldValidation=Strict` (a mistyped field is refused, not dropped). On a 409:
+
+- only the status moved (a running VM's often does): KorePilot reads the object again and retries, up to 5 times;
+- someone changed the object itself: both sets of changes are merged in the editor, values changed on both sides
+  are listed with yours kept, and nothing is saved until Apply is pressed again.
+
 ## Verified so far
 
 - Against the live cluster (kubeconfig mode): VM list, VM detail, metrics queries and charts, DataVolume create
@@ -453,7 +466,8 @@ Outside a cluster: `-s3-endpoint`, `-s3-bucket`, `-s3-prefix`, `-s3-region`, and
 - Installed in the cluster with Helm, behind Envoy: sign-in, a Windows Server VHDX uploaded to the image store
   and imported by CDI, a DataVolume cloned into a new VM's root disk, a Windows VM booted, VNC through Envoy.
 
-**Not verified yet**: a serial session through Envoy with a guest that writes to it (Linux, or Windows with EMS).
+**Not verified yet**: a serial session through Envoy with a guest that writes to it (Linux, or Windows with EMS);
+YAML editing against a real API server (checked in a browser against a fake one).
 
 ## Next steps (in order)
 
@@ -464,9 +478,7 @@ Outside a cluster: `-s3-endpoint`, `-s3-bucket`, `-s3-prefix`, `-s3-region`, and
 3. **RBAC-aware UI**: `SelfSubjectAccessReview` per action, to hide or disable what the signed-in user can't do
    instead of failing on click.
 4. **Resumable uploads** (chunked, with free space shown) for large images over slow links.
-5. **YAML edit**: an editor with `PUT` and `resourceVersion` (409 → show the conflict); today the YAML is
-   read-only.
-6. **Tests and CI**: backend handler tests (login, origin guard, image store), a build check for the frontend.
+5. **Tests and CI**: backend handler tests (login, origin guard, image store), a build check for the frontend.
 
 ## License
 

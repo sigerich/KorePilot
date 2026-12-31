@@ -1,15 +1,16 @@
 // The Kubernetes side's Network page (#/k8s/network): Services and the Gateway API (Gateways, HTTPRoutes,
 // GRPCRoutes) of a namespace, or of all of them, drawn as gateways -> services -> workloads, then as tables.
 // No Ingress. Polls instead of watching: it needs six lists, more than the connection limit leaves (README).
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { t } from './i18n';
 import { IconLayers, IconNetwork, IconSearch } from './Icons';
 import { k8s, KObj, R, Res, resPath } from './k8s';
 import { Service } from './Network';
-import { Card, HelpLink, YamlDrawer } from './ui';
+import { Card, HelpLink } from './ui';
 import { age, Condition } from './vm';
 import { KIND_LIST, KINDS, NS_KEY, NsPicker } from './Workloads';
+import { YamlDrawer } from './YamlDrawer';
 
 const POLL = 10_000;
 const GW_GROUP = 'gateway.networking.k8s.io';
@@ -196,6 +197,7 @@ export function K8sNetwork({ ctx, fixedNs, vmNs }: { ctx: string; fixedNs?: stri
   const ns = fixedNs ?? pickedNs;
   const setNs = (v: string) => (setNsState(v), localStorage.setItem(NS_KEY(ctx), v));
   const [filter, setFilter] = useState('');
+  const qc = useQueryClient();
   const [yaml, setYaml] = useState<KObj>();
 
   // Which Gateway API version the cluster serves; null when it has none.
@@ -208,6 +210,7 @@ export function K8sNetwork({ ctx, fixedNs, vmNs }: { ctx: string; fixedNs?: stri
       .catch(() => null),
   });
   const ver = gwApi.data ?? undefined;
+  const resOf = (kind?: string) => (kind === 'Service' ? R.services : gwRes(ver!, `${kind!.toLowerCase()}s`)); // Gateway, HTTPRoute, GRPCRoute
   const svcsQ = useList<Service>(ctx, R.services, ns);
   const slicesQ = useList<Slice>(ctx, slicesRes, ns);
   const podsQ = useList<KObj>(ctx, { version: 'v1', plural: 'pods', namespaced: true }, ns, true);
@@ -407,7 +410,9 @@ export function K8sNetwork({ ctx, fixedNs, vmNs }: { ctx: string; fixedNs?: stri
           </Card>
         </div>
       )}
-      {yaml && <YamlDrawer o={yaml} onClose={() => setYaml(undefined)} />}
+      {yaml && (
+        <YamlDrawer ctx={ctx} res={resOf(yaml.kind)} o={yaml} onClose={() => setYaml(undefined)} onSaved={() => qc.invalidateQueries({ queryKey: ['k8s-net', ctx] })} />
+      )}
     </div>
   );
 }

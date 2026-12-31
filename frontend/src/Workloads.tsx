@@ -1,5 +1,5 @@
 // The "Kubernetes" side of the console: Deployments, StatefulSets, DaemonSets, Jobs, CronJobs and Pods.
-// Read-only, plus pod logs, restart (like `kubectl rollout restart`) and scale. No exec, no YAML editing.
+// Read-only, plus pod logs, restart (like `kubectl rollout restart`), scale and YAML editing. No exec.
 // Routes: #/k8s/<kind> and #/k8s/<kind>/<namespace>/<name>. This page loads its own data: only the open
 // list is watched (one stream, see the connection limit in the README); a detail page polls instead.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -8,7 +8,8 @@ import { t } from './i18n';
 import { IconChevron, IconClock, IconCode, IconCube, IconLayers, IconRefresh, IconScale, IconSearch, IconX } from './Icons';
 import { base, k8s, KObj, R, Res, resPath, unauthorized, useCan, useWatchList } from './k8s';
 import { NodeLink } from './Nodes';
-import { Card, Field, HelpLink, KV, YamlDrawer } from './ui';
+import { Card, Field, HelpLink, KV } from './ui';
+import { YamlDrawer } from './YamlDrawer';
 import { age, Condition } from './vm';
 
 export type Kind = 'deployments' | 'statefulsets' | 'daemonsets' | 'jobs' | 'cronjobs' | 'pods';
@@ -579,7 +580,7 @@ function WorkloadDetail({ ctx, kind, ns, name, vmNs }: { ctx: string; kind: Kind
         </Card>
       </div>
 
-      {yaml && <YamlDrawer o={{ apiVersion: def.res.group ? `${def.res.group}/v1` : 'v1', kind: def.kind, ...o }} onClose={() => setYaml(false)} />}
+      {yaml && <YamlDrawer ctx={ctx} res={def.res} o={{ apiVersion: def.res.group ? `${def.res.group}/v1` : 'v1', kind: def.kind, ...o }} onClose={() => setYaml(false)} onSaved={refresh} />}
       {logsOf && <Logs ctx={ctx} pod={logsOf} onClose={() => setLogsOf(undefined)} />}
       {action && <ActionDialog ctx={ctx} kind={kind} o={o} action={action} onClose={() => setAction(undefined)} onDone={refresh} />}
     </div>

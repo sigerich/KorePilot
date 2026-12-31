@@ -49,6 +49,9 @@ export const IconMove = (p: P) => (
 export const IconMonitor = (p: P) => (
   <svg {...base(p)}><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg>
 );
+export const IconPencil = (p: P) => (
+  <svg {...base(p)}><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+);
 export const IconCode = (p: P) => (
   <svg {...base(p)}><path d="m8 7-5 5 5 5M16 7l5 5-5 5" /></svg>
 );

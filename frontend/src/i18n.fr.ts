@@ -1073,4 +1073,30 @@ export const fr: Record<string, string> = {
   '{size} unpacked': '{size} décompressée',
   '{n} rule file': '{n} fichier de règles',
   '{n} rule files': '{n} fichiers de règles',
+
+  // YAML editor (YamlDrawer.tsx)
+  '(removed)': '(supprimé)',
+  'and {n} more': 'et {n} de plus',
+  'Not a Kubernetes object: apiVersion, kind and metadata are needed.': 'Pas un objet Kubernetes : il faut apiVersion, kind et metadata.',
+  '{p} can’t be changed on an existing object.': '{p} ne peut pas changer sur un objet existant.',
+  '{n} was deleted and created again meanwhile. Copy your changes, then open it again.':
+    '{n} a été supprimé puis recréé entre-temps. Copiez vos modifications, puis rouvrez-le.',
+  'Applied.': 'Appliqué.',
+  'A running VM takes most changes at its next restart: its page shows what waits for one.':
+    'Une VM en marche prend la plupart des changements à son prochain redémarrage : sa page montre ce qui l’attend.',
+  'Someone changed this object while you were editing: nothing is saved yet.':
+    'Quelqu’un a modifié cet objet pendant votre édition : rien n’est encore enregistré.',
+  'Changed meanwhile:': 'Modifié entre-temps :',
+  'You both changed these. The text below has your value:': 'Vous avez tous deux modifié ceci. Le texte ci-dessous a votre valeur :',
+  'yours:': 'la vôtre :',
+  'theirs:': 'la leur :',
+  'The text below has their changes and yours. Check it, then apply again.':
+    'Le texte ci-dessous réunit leurs modifications et les vôtres. Vérifiez-le, puis appliquez de nouveau.',
+  'Drop my changes, keep theirs': 'Abandonner mes modifications, garder les leurs',
+  'Drop your changes?': 'Abandonner vos modifications ?',
+  'Keep editing': 'Continuer l’édition',
+  'Drop them': 'Abandonner',
+  'Changes:': 'Modifications :',
+  'No changes yet. The status and the fields the server sets are left out.':
+    'Aucune modification. Le statut et les champs remplis par le serveur sont omis.',
 };

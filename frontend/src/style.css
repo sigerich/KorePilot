@@ -277,6 +277,18 @@ table.objects { width: 100%; border-collapse: collapse; }
   font-family: var(--mono); font-size: 12px; background: var(--panel-2);
 }
 
+/* editing (YamlDrawer.tsx) */
+.drawer.editing { width: 860px; }
+.drawer.editing .yaml-edit { min-height: 160px; border-width: 0 0 1px; border-radius: 0; padding: 14px 20px; }
+.drawer-note { margin: 10px 20px; }
+.drawer-note p { margin: 0 0 6px; }
+.drawer-note ul { margin: 0 0 8px; padding-left: 18px; }
+.drawer-note .mono { font-size: 12px; overflow-wrap: anywhere; }
+.drawer.editing .callout.drawer-note { max-height: 40%; overflow: auto; flex: none; }
+.yaml-err { max-height: 30%; overflow: auto; flex: none; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.drawer .dialog-foot { align-items: center; }
+.yaml-changes { min-width: 0; max-height: 72px; overflow: auto; overflow-wrap: anywhere; }
+
 /* ---------- console modal (VNC) ---------- */
 .modal-backdrop {
   position: fixed; inset: 0; z-index: 20;
